@@ -1,294 +1,820 @@
 {
-  "timestamp": "2026-11-28 17:13:23 UTC",
+  "timestamp": "2026-11-28 17:52:51 UTC",
   "status": "success",
+  "ranking_method": "stability_first_latency_jitter_optional_speed",
   "source_candidates": 600,
-  "tunnel_successful": 48,
-  "healthy_nodes": 48,
-  "speed_tested": 48,
+  "selected_for_testing": 600,
+  "tunnel_successful": 35,
+  "healthy_nodes": 35,
+  "speed_tested": 35,
+  "successful_download_tests": 20,
+  "successful_upload_tests": 23,
   "required_top_count": 20,
   "health_thresholds": {
     "minimum_success_rate": 0.8,
-    "maximum_latency_ms": 2000
+    "maximum_latency_ms": 2000,
+    "health_urls": [
+      "https://www.google.com/generate_204",
+      "https://www.wikipedia.org/",
+      "https://www.microsoft.com/"
+    ],
+    "jitter_url": "https://www.microsoft.com/",
+    "jitter_repeated_requests": 3
+  },
+  "us_detection": {
+    "temporary_file": "us_subscription.tmp",
+    "temporary_file_exists": false,
+    "remark_fallback_enabled": true,
+    "us_candidates": 55,
+    "healthy_us_nodes": 2,
+    "geo_ip_lookup": false
   },
   "ranking_weights": {
-    "stability": 40,
-    "download": 30,
-    "latency": 15,
-    "jitter": 10,
-    "upload": 5
+    "stability": 50,
+    "latency": 25,
+    "jitter": 15,
+    "speed": 10
+  },
+  "missing_speed_policy": "Missing speed measurements are excluded from scoring; remaining weights are normalized.",
+  "endpoint_diversity": {
+    "initial_max_per_endpoint": 3,
+    "fallback": "Fill remaining slots from ranked nodes if required."
   },
   "failures": {
-    "HEALTH_CHECK_FAILED": 552
+    "HEALTH_CHECK_FAILED": 513,
+    "ValueError: INVALID_SING_BOX_CONFIG": 52,
+    "SPEED_DOWNLOAD_FAILED": 15,
+    "SPEED_UPLOAD_FAILED": 12
   },
   "top_results": [
     {
-      "server": "x.m-90.xyz",
-      "port": 443,
-      "remark": "🇺🇸 United States 2385",
-      "score": 97.16,
-      "latency_ms": 182.53,
-      "jitter_ms": 47.92,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇺🇸 United States 2381",
-      "score": 96.67,
-      "latency_ms": 224.07,
-      "jitter_ms": 48.61,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇯🇵 Japan 348",
-      "score": 95.99,
-      "latency_ms": 196.11,
-      "jitter_ms": 113.31,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 1516",
-      "score": 95.89,
-      "latency_ms": 143.5,
-      "jitter_ms": 159.7,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 0774",
-      "score": 95.63,
-      "latency_ms": 172.8,
-      "jitter_ms": 154.46,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "172.64.154.113",
-      "port": 8443,
-      "remark": "🇩🇪 Germany 0741",
-      "score": 95.63,
-      "latency_ms": 235.37,
-      "jitter_ms": 107.67,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "leviko-us4350.shopingggg.ir",
-      "port": 443,
-      "remark": "☁️ Cloudflare 2009",
-      "score": 95.36,
-      "latency_ms": 255.68,
-      "jitter_ms": 109.62,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 1519",
-      "score": 95.28,
-      "latency_ms": 224.54,
-      "jitter_ms": 138.64,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 0750",
-      "score": 94.66,
-      "latency_ms": 228.21,
-      "jitter_ms": 176.15,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 0773",
-      "score": 94.57,
-      "latency_ms": 265.2,
-      "jitter_ms": 154.15,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 0776",
-      "score": 94.32,
-      "latency_ms": 295.4,
-      "jitter_ms": 147.7,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "172.64.154.113",
-      "port": 8443,
-      "remark": "🇩🇪 Germany 1504",
-      "score": 94.1,
-      "latency_ms": 304.94,
-      "jitter_ms": 155.08,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 0779",
-      "score": 93.91,
-      "latency_ms": 319.17,
-      "jitter_ms": 156.21,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇺🇸 United States 2146",
-      "score": 93.37,
-      "latency_ms": 355.22,
-      "jitter_ms": 164.65,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
       "server": "172.66.47.74",
       "port": 2083,
-      "remark": "🇯🇵 Japan 307",
-      "score": 92.6,
-      "latency_ms": 222.11,
-      "jitter_ms": 314.49,
+      "remark": "🇯🇵 Japan 497",
+      "score": 96.24,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 110.0,
+      "jitter_ms": 21.25,
       "success_rate": 1.0,
       "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 0756",
-      "score": 92.17,
-      "latency_ms": 387.37,
-      "jitter_ms": 218.59,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "hw7.jirjirakirani.com",
-      "port": 993,
-      "remark": "🇩🇪 Germany 1501",
-      "score": 92.07,
-      "latency_ms": 547.26,
-      "jitter_ms": 104.75,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇯🇵 Japan 349",
-      "score": 92.05,
-      "latency_ms": 201.4,
-      "jitter_ms": 365.93,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇯🇵 Japan 300",
-      "score": 91.99,
-      "latency_ms": 266.77,
-      "jitter_ms": 320.36,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.056,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.075,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
     },
     {
       "server": "172.64.154.113",
       "port": 8443,
       "remark": "🇯🇵 Japan 343",
-      "score": 91.85,
-      "latency_ms": 218.37,
-      "jitter_ms": 365.96,
+      "score": 96.14,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 131.68,
+      "jitter_ms": 6.06,
       "success_rate": 1.0,
       "download_mbps": null,
-      "upload_mbps": null
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.093,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.059,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "188.114.98.0",
+      "port": 443,
+      "remark": "🇩🇪 Germany 0773",
+      "score": 96.05,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 117.49,
+      "jitter_ms": 20.65,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.087,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.065,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "172.64.154.113",
+      "port": 8443,
+      "remark": "🇩🇪 Germany 0741",
+      "score": 95.65,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 126.59,
+      "jitter_ms": 24.92,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.072,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.071,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "172.66.47.74",
+      "port": 2083,
+      "remark": "🇯🇵 Japan 307",
+      "score": 95.54,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 146.87,
+      "jitter_ms": 11.28,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.07,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.072,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "172.64.154.113",
+      "port": 8443,
+      "remark": "🇯🇵 Japan 310",
+      "score": 95.52,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 142.54,
+      "jitter_ms": 15.69,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.068,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.075,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "188.114.98.0",
+      "port": 443,
+      "remark": "🇩🇪 Germany 1516",
+      "score": 95.14,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 166.42,
+      "jitter_ms": 6.98,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.068,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.053,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "leviko-us4350.shopingggg.ir",
+      "port": 443,
+      "remark": "☁️ Cloudflare 2009",
+      "score": 94.68,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 163.35,
+      "jitter_ms": 23.5,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.21,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.065,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "188.114.98.0",
+      "port": 443,
+      "remark": "🇺🇸 United States 2148",
+      "score": 86.94,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 129.01,
+      "jitter_ms": 6.03,
+      "success_rate": 0.833,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.075,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.05,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": [
+        "ReadTimeout: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Read timed out. (read timeout=7)"
+      ]
+    },
+    {
+      "server": "x.m-90.xyz",
+      "port": 443,
+      "remark": "🇺🇸 United States 2385",
+      "score": 83.05,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 392.06,
+      "jitter_ms": 3.2,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": 5.9,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ReadTimeout: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Read timed out. (read timeout=20)",
+        "elapsed_seconds": 20.362,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.711,
+        "bytes": 524288,
+        "mbps": 5.9
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "krd.80782636.xyz",
+      "port": 443,
+      "remark": "🇰🇷 South Korea 123",
+      "score": 76.11,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 650.64,
+      "jitter_ms": 4.51,
+      "success_rate": 1.0,
+      "download_mbps": 10.51,
+      "upload_mbps": 5.83,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.522,
+        "bytes": 2000000,
+        "mbps": 10.51
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.72,
+        "bytes": 524288,
+        "mbps": 5.83
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "krd.80782636.xyz",
+      "port": 443,
+      "remark": "🇰🇷 South Korea 122",
+      "score": 73.68,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 693.33,
+      "jitter_ms": 48.3,
+      "success_rate": 1.0,
+      "download_mbps": 10.34,
+      "upload_mbps": 5.73,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.547,
+        "bytes": 2000000,
+        "mbps": 10.34
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.732,
+        "bytes": 524288,
+        "mbps": 5.73
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "139.162.27.96",
+      "port": 2096,
+      "remark": "🇸🇬 Singapore 248",
+      "score": 70.2,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 862.91,
+      "jitter_ms": 3.43,
+      "success_rate": 1.0,
+      "download_mbps": 7.96,
+      "upload_mbps": 4.3,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.01,
+        "bytes": 2000000,
+        "mbps": 7.96
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.976,
+        "bytes": 524288,
+        "mbps": 4.3
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "139.162.27.96",
+      "port": 2096,
+      "remark": "🇸🇬 Singapore 368",
+      "score": 69.37,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 879.76,
+      "jitter_ms": 17.09,
+      "success_rate": 1.0,
+      "download_mbps": 8.0,
+      "upload_mbps": 4.32,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.0,
+        "bytes": 2000000,
+        "mbps": 8.0
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.972,
+        "bytes": 524288,
+        "mbps": 4.32
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "139.162.27.96",
+      "port": 2096,
+      "remark": "🇸🇬 Singapore 297",
+      "score": 69.02,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 871.59,
+      "jitter_ms": 35.65,
+      "success_rate": 1.0,
+      "download_mbps": 8.03,
+      "upload_mbps": 4.31,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.993,
+        "bytes": 2000000,
+        "mbps": 8.03
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.973,
+        "bytes": 524288,
+        "mbps": 4.31
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "131.186.22.95",
+      "port": 8443,
+      "remark": "🇰🇷 South Korea 117",
+      "score": 68.33,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 929.26,
+      "jitter_ms": 16.22,
+      "success_rate": 1.0,
+      "download_mbps": 10.77,
+      "upload_mbps": 3.88,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.486,
+        "bytes": 2000000,
+        "mbps": 10.77
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.082,
+        "bytes": 524288,
+        "mbps": 3.88
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "43.134.187.97",
+      "port": 8443,
+      "remark": "🇸🇬 Singapore 263",
+      "score": 67.45,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 960.48,
+      "jitter_ms": 12.71,
+      "success_rate": 1.0,
+      "download_mbps": 7.74,
+      "upload_mbps": 4.27,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.068,
+        "bytes": 2000000,
+        "mbps": 7.74
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.981,
+        "bytes": 524288,
+        "mbps": 4.27
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "46.250.246.11",
+      "port": 8443,
+      "remark": "🇦🇺 Australia 052",
+      "score": 66.25,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 1598.74,
+      "jitter_ms": 15.57,
+      "success_rate": 1.0,
+      "download_mbps": 7.28,
+      "upload_mbps": 3.94,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.199,
+        "bytes": 2000000,
+        "mbps": 7.28
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.064,
+        "bytes": 524288,
+        "mbps": 3.94
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "147.93.171.8",
+      "port": 8443,
+      "remark": "🇮🇳 India 029",
+      "score": 66.02,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 1165.48,
+      "jitter_ms": 12.04,
+      "success_rate": 1.0,
+      "download_mbps": 5.99,
+      "upload_mbps": 3.14,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.673,
+        "bytes": 2000000,
+        "mbps": 5.99
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.334,
+        "bytes": 524288,
+        "mbps": 3.14
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "147.93.171.8",
+      "port": 8443,
+      "remark": "🇮🇳 India 026",
+      "score": 65.72,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 1150.5,
+      "jitter_ms": 22.09,
+      "success_rate": 1.0,
+      "download_mbps": 5.94,
+      "upload_mbps": 3.15,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.695,
+        "bytes": 2000000,
+        "mbps": 5.94
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.331,
+        "bytes": 524288,
+        "mbps": 3.15
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
     }
   ],
   "us_results": [
     {
       "server": "188.114.98.0",
       "port": 443,
-      "remark": "🇺🇸 United States 2381",
-      "score": 96.67,
-      "latency_ms": 224.07,
-      "jitter_ms": 48.61,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
       "remark": "🇺🇸 United States 2148",
-      "score": 91.32,
-      "latency_ms": 235.58,
-      "jitter_ms": 387.72,
-      "success_rate": 1.0,
+      "score": 86.94,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 129.01,
+      "jitter_ms": 6.03,
+      "success_rate": 0.833,
       "download_mbps": null,
-      "upload_mbps": null
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇺🇸 United States 2146",
-      "score": 93.37,
-      "latency_ms": 355.22,
-      "jitter_ms": 164.65,
-      "success_rate": 1.0,
-      "download_mbps": null,
-      "upload_mbps": null
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
+        "elapsed_seconds": 0.075,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
+        "elapsed_seconds": 0.05,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": [
+        "ReadTimeout: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Read timed out. (read timeout=7)"
+      ]
     },
     {
       "server": "x.m-90.xyz",
       "port": 443,
       "remark": "🇺🇸 United States 2385",
-      "score": 97.16,
-      "latency_ms": 182.53,
-      "jitter_ms": 47.92,
+      "score": 83.05,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 392.06,
+      "jitter_ms": 3.2,
       "success_rate": 1.0,
       "download_mbps": null,
-      "upload_mbps": null
+      "upload_mbps": 5.9,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ReadTimeout: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Read timed out. (read timeout=20)",
+        "elapsed_seconds": 20.362,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.711,
+        "bytes": 524288,
+        "mbps": 5.9
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
     }
   ],
   "global_selected": 20,
-  "us_healthy_count": 4,
-  "duration_seconds": 608.07
+  "us_healthy_count": 2,
+  "duration_seconds": 855.99
 }
