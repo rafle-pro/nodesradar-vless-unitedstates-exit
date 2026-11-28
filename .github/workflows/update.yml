@@ -1,5 +1,5 @@
 
-name: Update US VLESS WS TLS Subscription
+name: Update VLESS WS TLS Subscriptions
 
 on:
   schedule:
@@ -75,27 +75,34 @@ jobs:
           python -m py_compile filter.py probe.py
           echo "Python files are valid."
 
-      - name: Test and filter VLESS WS TLS nodes
+      - name: Generate both subscriptions
         timeout-minutes: 35
         run: |
           python -u filter.py
 
-      - name: Check subscription output
+      - name: Check subscription outputs
         run: |
+          set -e
+
           test -s vless-ws-tls.txt
-          echo "VLESS WS TLS subscription generated."
+          test -s vless-ws-tls-all.txt
+
+          echo "US subscription:"
           wc -c vless-ws-tls.txt
 
-      - name: Commit updated subscription
+          echo "All countries subscription:"
+          wc -c vless-ws-tls-all.txt
+
+      - name: Commit both subscriptions
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add vless-ws-tls.txt
+          git add vless-ws-tls.txt vless-ws-tls-all.txt
 
           if ! git diff --cached --quiet; then
-            git commit -m "Update VLESS WS TLS subscription"
+            git commit -m "Update VLESS WS TLS subscriptions"
             git push
           else
-            echo "Subscription has not changed."
+            echo "Subscriptions have not changed."
           fi
