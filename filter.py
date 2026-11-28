@@ -1,19 +1,15 @@
+
 import base64
 import re
-from urllib.parse import unquote, urlsplit
+import os
+from urllib.parse import unquote, urlsplit, parse_qs
 
 import requests
 from probe import probe_all
 
-SOURCES = {
-    "vless": "https://radarhub.top/protocols/vless.txt",
-    "ss": "https://radarhub.top/protocols/ss.txt",
-    "trojan": "https://radarhub.top/protocols/trojan.txt",
-    "hysteria2": "https://radarhub.top/protocols/hysteria2.txt",
-    "tuic": "https://radarhub.top/protocols/tuic.txt",
-}
+SOURCE = "https://radarhub.top/protocols/vless.txt"
 
-OUTPUT = "vless-us.txt"
+OUTPUT = "vless-ws-tls.txt"
 MAX_NODES = 700
 MIN_HEALTHY = 50
 
@@ -26,27 +22,30 @@ def decode_subscription(data):
     if not data:
         return []
 
-    if re.search(
-        r"(?m)^(vless|ss|trojan|hysteria2|hy2|tuic)://",
-        data,
-        re.I,
-    ):
-        return [line.strip() for line in data.splitlines() if line.strip()]
+    if re.search(r"(?m)^vless://", data, re.I):
+        return [
+            line.strip()
+            for line in data.splitlines()
+            if line.strip()
+        ]
 
     compact = re.sub(r"\s+", "", data)
     compact += "=" * (-len(compact) % 4)
 
     try:
         decoded = base64.b64decode(compact).decode("utf-8")
-        return [line.strip() for line in decoded.splitlines() if line.strip()]
+        return [
+            line.strip()
+            for line in decoded.splitlines()
+            if line.strip()
+        ]
     except Exception:
         return []
 
 
 def is_us_node(line):
     try:
-        parsed = urlsplit(line)
-        remark = unquote(parsed.fragment).lower()
+        remark = unquote(urlsplit(line).fragment).lower()
 
         return bool(re.search(
             r"(united[\s_-]*states|u\.s\.a\.?|🇺🇸|(?:^|[\s_-])us(?:$|[\s_-]))",
@@ -56,53 +55,79 @@ def is_us_node(line):
         return False
 
 
+def is_vless_ws_tls(line):
+    try:
+        parsed = urlsplit(line)
+
+        if parsed.scheme.lower() != "vless":
+            return False
+
+        params = parse_qs(
+            parsed.query,
+            keep_blank_values=True
+        )
+
+        network = params.get("type", [""])[-1].lower()
+        security = params.get("security", [""])[-1].lower()
+
+        if network != "ws" or security != "tls":
+            return False
+
+        if not parsed.hostname or not parsed.port:
+            return False
+
+        if not parsed.username:
+            return False
+
+        return True
+
+    except Exception:
+        return False
+
+
 def main():
+    print("Downloading VLESS source...")
+
+    response = requests.get(
+        SOURCE,
+        headers=HEADERS,
+        timeout=90,
+    )
+    response.raise_for_status()
+
+    nodes = decode_subscription(response.text)
+
     candidates = []
     seen = set()
 
-    for protocol, url in SOURCES.items():
-        print(f"Downloading {protocol}...")
+    for node in nodes:
+        if node in seen:
+            continue
 
-        response = requests.get(
-            url,
-            headers=HEADERS,
-            timeout=90,
-        )
-        response.raise_for_status()
+        if not is_us_node(node):
+            continue
 
-        nodes = decode_subscription(response.text)
-        protocol_count = 0
+        if not is_vless_ws_tls(node):
+            continue
 
-        for node in nodes:
-            if node in seen:
-                continue
+        seen.add(node)
+        candidates.append(node)
 
-            if not is_us_node(node):
-                continue
-
-            if urlsplit(node).scheme.lower() not in (
-                "vless", "ss", "trojan", "hysteria2", "hy2", "tuic"
-            ):
-                continue
-
-            seen.add(node)
-            candidates.append(node)
-            protocol_count += 1
-
-        print(f"{protocol}: {protocol_count} US candidates")
+    print(f"Total VLESS nodes: {len(nodes)}")
+    print(f"US VLESS WS TLS candidates: {len(candidates)}")
 
     if not candidates:
-        raise RuntimeError("No US nodes were found.")
-
-    print(f"Total unique US candidates: {len(candidates)}")
+        raise RuntimeError(
+            "No US VLESS WS TLS nodes found."
+        )
 
     results = probe_all(candidates)
 
     if len(results) < MIN_HEALTHY:
         raise RuntimeError(
-            f"Only {len(results)} working nodes found; "
-            f"at least {MIN_HEALTHY} are required. "
-            "Previous subscription was not replaced."
+            f"Only {len(results)} working nodes found. "
+            f"Minimum required: {MIN_HEALTHY}. "
+            "Previous output was preserved."
         )
 
     selected = results[:MAX_NODES]
@@ -117,11 +142,11 @@ def main():
     with open(temp_output, "w", encoding="utf-8") as file:
         file.write(encoded + "\n")
 
-    import os
     os.replace(temp_output, OUTPUT)
 
     print(f"Healthy nodes: {len(results)}")
     print(f"Published nodes: {len(output_nodes)}")
+    print(f"Output file: {OUTPUT}")
 
 
 if __name__ == "__main__":
