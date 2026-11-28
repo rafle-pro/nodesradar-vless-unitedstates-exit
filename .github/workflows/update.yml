@@ -1,4 +1,3 @@
-
 name: Update US Proxy Subscription
 
 on:
@@ -11,12 +10,16 @@ permissions:
 
 concurrency:
   group: update-us-subscription
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
+    env:
+      PYTHONUNBUFFERED: "1"
+      SING_BOX: ./sing-box
 
     steps:
       - name: Checkout repository
@@ -33,8 +36,9 @@ jobs:
           pip install -r requirements.txt
 
       - name: Download sing-box
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           API="https://api.github.com/repos/SagerNet/sing-box/releases/latest"
 
@@ -45,17 +49,18 @@ jobs:
           ' | head -n 1)
 
           if [ -z "$URL" ]; then
-            echo "sing-box Linux AMD64 release not found"
+            echo "ERROR: sing-box Linux AMD64 release not found"
             exit 1
           fi
 
           curl -fL "$URL" -o sing-box.tar.gz
-          tar -xzf sing-box.tar.gz
+          mkdir -p singbox-extract
+          tar -xzf sing-box.tar.gz -C singbox-extract
 
-          BIN=$(find . -type f -name sing-box -perm -111 | head -n 1)
+          BIN=$(find singbox-extract -type f -name sing-box -perm -111 | head -n 1)
 
           if [ -z "$BIN" ]; then
-            echo "sing-box binary not found"
+            echo "ERROR: sing-box binary not found"
             exit 1
           fi
 
@@ -67,10 +72,18 @@ jobs:
       - name: Validate Python files
         run: |
           python -m py_compile filter.py probe.py
+          echo "Python files are valid."
 
       - name: Test and filter proxy nodes
+        timeout-minutes: 35
         run: |
-          python filter.py
+          python -u filter.py
+
+      - name: Check subscription output
+        run: |
+          test -s vless-us.txt
+          echo "Subscription file generated."
+          wc -c vless-us.txt
 
       - name: Commit updated subscription
         run: |
