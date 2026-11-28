@@ -22,126 +22,135 @@ jobs:
       PYTHONUNBUFFERED: "1"
       SING_BOX: ./sing-box
       MAX_WORKERS: "8"
-      MAX_CANDIDATES: "300"
+      MAX_CANDIDATES: "600"
       MAX_SPEED_TESTS: "50"
 
     steps:
+      # ------------------------------------------------------
+      # 1. Checkout repository
+      # ------------------------------------------------------
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
+      # ------------------------------------------------------
+      # 2. Setup Python
+      # ------------------------------------------------------
       - name: Setup Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
 
+      # ------------------------------------------------------
+      # 3. Install dependencies
+      # ------------------------------------------------------
       - name: Install Python requirements
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Download sing-box
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
-          API="https://api.github.com/repos/SagerNet/sing-box/releases/latest"
-          API_FILE="$(mktemp)"
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "requests[socks]"
 
-          echo "Fetching latest sing-box release..."
+      # ------------------------------------------------------
+      # 4. Download latest stable sing-box
+      # ------------------------------------------------------
+      - name: Download sing-box
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          HTTP_CODE=$(curl -sS -L \
-            -o "$API_FILE" \
-            -w "%{http_code}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            -H "User-Agent: GitHub-Actions" \
-            "$API")
+          DOWNLOAD_DIR="$RUNNER_TEMP/singbox-download"
+          EXTRACT_DIR="$RUNNER_TEMP/singbox-extract"
 
-          if [ "$HTTP_CODE" != "200" ]; then
-            echo "ERROR: GitHub API returned HTTP $HTTP_CODE"
-            cat "$API_FILE"
-            rm -f "$API_FILE"
+          mkdir -p "$DOWNLOAD_DIR" "$EXTRACT_DIR"
+
+          echo "Downloading latest stable sing-box..."
+
+          gh release download \
+            --repo SagerNet/sing-box \
+            --pattern '*linux-amd64.tar.gz' \
+            --dir "$DOWNLOAD_DIR"
+
+          ARCHIVE=$(find "$DOWNLOAD_DIR" \
+            -maxdepth 1 \
+            -type f \
+            -name '*linux-amd64.tar.gz' \
+            | head -n 1)
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "ERROR: sing-box archive not found"
             exit 1
           fi
 
-          RELEASE_TAG=$(jq -r '.tag_name // empty' "$API_FILE")
+          echo "Archive: $ARCHIVE"
 
-          URL=$(jq -r '
-            [.assets[]
-            | select(.name | test("linux-amd64.*\\.tar\\.gz$"))]
-            | first
-            | .browser_download_url // empty
-          ' "$API_FILE")
+          tar -xzf "$ARCHIVE" -C "$EXTRACT_DIR"
 
-          rm -f "$API_FILE"
-
-          if [ -z "$URL" ]; then
-            echo "ERROR: Linux AMD64 archive not found"
-            exit 1
-          fi
-
-          echo "Release: $RELEASE_TAG"
-          echo "Downloading sing-box..."
-
-          if ! curl -fL \
-            --retry 5 \
-            --retry-all-errors \
-            --retry-delay 3 \
-            --connect-timeout 20 \
-            --max-time 180 \
-            -H "User-Agent: GitHub-Actions" \
-            "$URL" \
-            -o sing-box.tar.gz; then
-            echo "ERROR: sing-box release asset download failed"
-            exit 1
-          fi
-
-          if [ ! -s sing-box.tar.gz ]; then
-            echo "ERROR: Downloaded archive is empty"
-            exit 1
-          fi
-
-          mkdir -p singbox-extract
-
-          tar -xzf sing-box.tar.gz -C singbox-extract
-
-          BIN=$(find singbox-extract \
+          BIN=$(find "$EXTRACT_DIR" \
             -type f \
             -name sing-box \
             -perm -111 \
             | head -n 1)
 
           if [ -z "$BIN" ]; then
-            echo "ERROR: sing-box binary not found"
+            echo "ERROR: sing-box executable not found"
             exit 1
           fi
 
           cp "$BIN" ./sing-box
           chmod +x ./sing-box
 
+          echo "Installed sing-box:"
           ./sing-box version
 
-          rm -rf singbox-extract sing-box.tar.gz
-
+      # ------------------------------------------------------
+      # 5. Validate Python source
+      # ------------------------------------------------------
       - name: Validate Python files
         run: |
-          python -m py_compile filter.py probe.py
-          echo "Python files are valid."
+          set -euo pipefail
 
+          python -m py_compile filter.py probe.py
+
+          echo "Python syntax validation passed."
+
+      # ------------------------------------------------------
+      # 6. Generate candidate list
+      # ------------------------------------------------------
       - name: Generate candidate lists
         timeout-minutes: 5
         run: |
+          set -euo pipefail
+
+          echo "Maximum candidates: $MAX_CANDIDATES"
+
           python -u filter.py
 
+          if [ ! -s candidates.json ]; then
+            echo "ERROR: candidates.json is missing or empty"
+            exit 1
+          fi
+
+          echo "Candidate generation completed."
+
+      # ------------------------------------------------------
+      # 7. Test tunnels and generate subscriptions
+      # ------------------------------------------------------
       - name: Test VLESS nodes and generate subscriptions
         timeout-minutes: 38
         run: |
+          set -euo pipefail
+
           python -u probe.py
 
-      - name: Check subscription outputs
+      # ------------------------------------------------------
+      # 8. Validate generated subscriptions
+      # ------------------------------------------------------
+      - name: Validate subscription outputs
         run: |
           set -euo pipefail
 
@@ -151,11 +160,14 @@ jobs:
 
           python - <<'PY'
           import base64
+          import json
 
-          for filename in (
-              "vless-ws-tls.txt",
-              "vless-ws-tls-all.txt"
-          ):
+          files = {
+              "vless-ws-tls.txt": 1,
+              "vless-ws-tls-all.txt": 20,
+          }
+
+          for filename, minimum in files.items():
               with open(filename, "r", encoding="utf-8") as f:
                   content = f.read().strip()
 
@@ -165,19 +177,44 @@ jobs:
               ).decode("utf-8")
 
               nodes = [
-                  x for x in decoded.splitlines()
-                  if x.startswith("vless://")
+                  line.strip()
+                  for line in decoded.splitlines()
+                  if line.strip().startswith("vless://")
               ]
 
-              if not nodes:
+              if len(nodes) < minimum:
                   raise SystemExit(
-                      f"ERROR: {filename} contains no VLESS nodes"
+                      f"ERROR: {filename} contains only "
+                      f"{len(nodes)} nodes; minimum is {minimum}"
                   )
 
-              print(f"{filename}: {len(nodes)} nodes")
+              if filename == "vless-ws-tls-all.txt" and len(nodes) != 20:
+                  raise SystemExit(
+                      f"ERROR: Global subscription must contain "
+                      f"exactly 20 nodes, found {len(nodes)}"
+                  )
 
+              print(f"{filename}: {len(nodes)} valid nodes")
+
+          with open("report.json", "r", encoding="utf-8") as f:
+              report = json.load(f)
+
+          if report.get("status") != "success":
+              raise SystemExit(
+                  "ERROR: report.json status is not success"
+              )
+
+          if report.get("global_selected") != 20:
+              raise SystemExit(
+                  "ERROR: report does not confirm exactly 20 global nodes"
+              )
+
+          print("Report validation passed.")
           PY
 
+      # ------------------------------------------------------
+      # 9. Upload diagnostic report
+      # ------------------------------------------------------
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -185,15 +222,26 @@ jobs:
           name: vless-test-report
           path: report.json
           if-no-files-found: warn
+          retention-days: 14
 
+      # ------------------------------------------------------
+      # 10. Commit successful outputs
+      # ------------------------------------------------------
       - name: Commit subscriptions and report
+        if: success()
         run: |
           set -euo pipefail
 
-          rm -f candidates.json us_subscription.tmp
+          rm -f \
+            candidates.json \
+            candidates.json.new \
+            report.json.new \
+            vless-ws-tls.txt.new \
+            vless-ws-tls-all.txt.new
 
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add \
             vless-ws-tls.txt \
