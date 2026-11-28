@@ -1,4 +1,5 @@
-name: Update US Proxy Subscription
+
+name: Update US VLESS WS TLS Subscription
 
 on:
   schedule:
@@ -9,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: update-us-subscription
+  group: update-vless-ws-tls
   cancel-in-progress: true
 
 jobs:
@@ -74,26 +75,26 @@ jobs:
           python -m py_compile filter.py probe.py
           echo "Python files are valid."
 
-      - name: Test and filter proxy nodes
+      - name: Test and filter VLESS WS TLS nodes
         timeout-minutes: 35
         run: |
           python -u filter.py
 
       - name: Check subscription output
         run: |
-          test -s vless-us.txt
-          echo "Subscription file generated."
-          wc -c vless-us.txt
+          test -s vless-ws-tls.txt
+          echo "VLESS WS TLS subscription generated."
+          wc -c vless-ws-tls.txt
 
       - name: Commit updated subscription
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add vless-us.txt
+          git add vless-ws-tls.txt
 
           if ! git diff --cached --quiet; then
-            git commit -m "Update US proxy subscription"
+            git commit -m "Update VLESS WS TLS subscription"
             git push
           else
             echo "Subscription has not changed."
