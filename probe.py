@@ -34,8 +34,7 @@ def params_of(parsed):
     return {
         key: values[-1]
         for key, values in parse_qs(
-            parsed.query,
-            keep_blank_values=True,
+            parsed.query, keep_blank_values=True
         ).items()
     }
 
@@ -47,9 +46,7 @@ def host_port(parsed):
 
 
 def tls_config(params):
-    security = params.get("security", "")
-
-    if security != "tls":
+    if params.get("security", "").lower() != "tls":
         return None
 
     tls = {
@@ -76,20 +73,6 @@ def tls_config(params):
     return tls
 
 
-def add_transport(outbound, params):
-    transport = {
-        "type": "ws",
-        "path": params.get("path", "/"),
-    }
-
-    if params.get("host"):
-        transport["headers"] = {
-            "Host": params["host"]
-        }
-
-    outbound["transport"] = transport
-
-
 def parse_vless(parsed, params):
     host, port = host_port(parsed)
     user_id = unquote(parsed.username or "")
@@ -109,18 +92,26 @@ def parse_vless(parsed, params):
     if tls:
         outbound["tls"] = tls
 
-    add_transport(outbound, params)
+    transport = {
+        "type": "ws",
+        "path": params.get("path", "/"),
+    }
 
+    if params.get("host"):
+        transport["headers"] = {
+            "Host": params["host"]
+        }
+
+    outbound["transport"] = transport
     return outbound
 
 
 def build_outbound(uri):
     parsed = urlsplit(uri.strip())
-    scheme = parsed.scheme.lower()
     params = params_of(parsed)
 
-    if scheme != "vless":
-        raise ValueError(f"Unsupported protocol: {scheme}")
+    if parsed.scheme.lower() != "vless":
+        raise ValueError("Unsupported protocol")
 
     if params.get("type", "").lower() != "ws":
         raise ValueError("Not a WebSocket node")
@@ -163,6 +154,7 @@ def test_gemini(port):
         "https": proxy,
     }
 
+    successful_latencies = []
     errors = []
 
     for url in TEST_URLS:
@@ -180,14 +172,20 @@ def test_gemini(port):
 
                 status = response.status_code
 
-                if 200 <= status < 400:
-                    return True
+                accepted = (
+                    200 <= status < 400
+                    or (
+                        "generativelanguage.googleapis.com" in url
+                        and status == 404
+                    )
+                )
 
-                if (
-                    "generativelanguage.googleapis.com" in url
-                    and status == 404
-                ):
-                    return True
+                if accepted:
+                    latency = (
+                        response.elapsed.total_seconds() * 1000
+                    )
+                    successful_latencies.append(latency)
+                    break
 
                 errors.append(f"HTTP_{status}")
 
@@ -197,25 +195,30 @@ def test_gemini(port):
             except requests.exceptions.ReadTimeout:
                 errors.append("READ_TIMEOUT")
 
-            except requests.exceptions.ProxyError:
-                errors.append("PROXY_ERROR")
+            except requests.exceptions.ProxyError as exc:
+                errors.append(
+                    f"PROXY_ERROR: {str(exc)[:180]}"
+                )
 
-            except requests.exceptions.RequestException:
-                errors.append("REQUEST_ERROR")
+            except requests.exceptions.RequestException as exc:
+                errors.append(
+                    f"REQUEST_ERROR: {type(exc).__name__}: {str(exc)[:180]}"
+                )
 
             if attempt == 0:
                 time.sleep(1)
 
+    if successful_latencies:
+        return round(min(successful_latencies), 2)
+
     record_failure(
         errors[-1] if errors else "GEMINI_UNREACHABLE"
     )
-
-    return False
+    return None
 
 
 def test_one(uri):
     process = None
-    started = time.perf_counter()
 
     try:
         outbound = build_outbound(uri)
@@ -235,14 +238,11 @@ def test_one(uri):
 
         with tempfile.TemporaryDirectory() as folder:
             config_path = os.path.join(
-                folder,
-                "config.json",
+                folder, "config.json"
             )
 
             with open(
-                config_path,
-                "w",
-                encoding="utf-8",
+                config_path, "w", encoding="utf-8"
             ) as file:
                 json.dump(config, file)
 
@@ -278,15 +278,14 @@ def test_one(uri):
                     record_failure("SING_BOX_START_FAILED")
                     return None
 
-                if not test_gemini(port):
+                latency = test_gemini(port)
+
+                if latency is None:
                     return None
 
         return {
             "uri": uri,
-            "latency": round(
-                (time.perf_counter() - started) * 1000,
-                2,
-            ),
+            "latency": latency,
             "status": "working",
         }
 
@@ -296,7 +295,7 @@ def test_one(uri):
 
     except Exception as exc:
         record_failure(
-            f"EXCEPTION_{type(exc).__name__}: {str(exc)}"
+            f"EXCEPTION_{type(exc).__name__}: {str(exc)[:180]}"
         )
         return None
 
@@ -344,13 +343,12 @@ def probe_all(nodes):
 
             try:
                 result = future.result()
-
                 if result:
                     results.append(result)
 
             except Exception as exc:
                 record_failure(
-                    f"FUTURE_{type(exc).__name__}: {str(exc)}"
+                    f"FUTURE_{type(exc).__name__}: {str(exc)[:180]}"
                 )
 
             if completed % 25 == 0:
@@ -372,5 +370,11 @@ def probe_all(nodes):
         print("No failures recorded.")
 
     print(f"\nWorking nodes: {len(results)}")
+
+    if results:
+        print(
+            f"Best measured response time: "
+            f"{results[0]['latency']} ms"
+        )
 
     return results
