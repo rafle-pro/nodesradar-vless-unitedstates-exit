@@ -1,230 +1,473 @@
 import base64
 import json
 import os
-import re
+import shutil
 import socket
 import subprocess
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import requests
 
-XRAY = os.environ.get("XRAY_PATH", "./xray")
+SING_BOX = os.environ.get("SING_BOX", "./sing-box")
+MAX_WORKERS = 20
 TEST_URLS = [
-    "https://generativelanguage.googleapis.com/",
     "https://gemini.google.com/",
+    "https://generativelanguage.googleapis.com/",
 ]
-TIMEOUT = 9
-MAX_WORKERS = 12
 
 
-def decode_subscription(data):
-    data = data.strip()
-    if not data:
-        return []
-
-    if re.search(r"(?m)^(vless|ss|trojan|hysteria2|tuic)://", data):
-        return [x.strip() for x in data.splitlines() if x.strip()]
-
-    try:
-        decoded = base64.b64decode(
-            re.sub(r"\s+", "", data) + "=" * (-len(re.sub(r"\s+", "", data)) % 4)
-        ).decode("utf-8")
-        return [x.strip() for x in decoded.splitlines() if x.strip()]
-    except Exception:
-        return []
+def decode_b64(value):
+    value += "=" * (-len(value) % 4)
+    for decoder in (base64.urlsafe_b64decode, base64.b64decode):
+        try:
+            return decoder(value).decode("utf-8")
+        except Exception:
+            pass
+    raise ValueError("Invalid Base64")
 
 
-def protocol_of(uri):
-    return urlsplit(uri).scheme.lower()
-
-
-def make_config(uri, port):
-    scheme = protocol_of(uri)
-    parsed = urlsplit(uri)
-    query = dict(
-        item.split("=", 1) for item in parsed.query.split("&") if "=" in item
-    )
-    host = parsed.hostname
-    remote_port = parsed.port
-    if not host or not remote_port:
-        raise ValueError("Invalid server address")
-
-    if scheme == "vless":
-        user = unquote(parsed.username or "")
-        security = query.get("security", "none")
-        network = query.get("type", "tcp")
-        stream = {"network": network}
-
-        if security == "reality":
-            stream["security"] = "reality"
-            stream["realitySettings"] = {
-                "serverName": query.get("sni", ""),
-                "fingerprint": query.get("fp", "chrome"),
-                "publicKey": query.get("pbk", ""),
-                "shortId": query.get("sid", ""),
-                "spiderX": query.get("spx", "/"),
-            }
-        elif security == "tls":
-            stream["security"] = "tls"
-            stream["tlsSettings"] = {
-                "serverName": query.get("sni", ""),
-                "alpn": query.get("alpn", "").split(",") if query.get("alpn") else [],
-            }
-
-        if network == "ws":
-            stream["wsSettings"] = {
-                "path": unquote(query.get("path", "/")),
-                "headers": {"Host": query.get("host", host)},
-            }
-        elif network == "grpc":
-            stream["grpcSettings"] = {
-                "serviceName": query.get("serviceName", "")
-            }
-
-        outbound = {
-            "protocol": "vless",
-            "settings": {
-                "vnext": [{
-                    "address": host,
-                    "port": remote_port,
-                    "users": [{"id": user, "encryption": query.get("encryption", "none")}],
-                }]
-            },
-            "streamSettings": stream,
-        }
-
-    elif scheme == "trojan":
-        outbound = {
-            "protocol": "trojan",
-            "settings": {
-                "servers": [{
-                    "address": host,
-                    "port": remote_port,
-                    "password": unquote(parsed.username or ""),
-                }]
-            },
-            "streamSettings": {
-                "network": query.get("type", "tcp"),
-                "security": "tls",
-                "tlsSettings": {
-                    "serverName": query.get("sni", query.get("peer", host)),
-                    "alpn": ["h2", "http/1.1"],
-                },
-            },
-        }
-
-    elif scheme == "ss":
-        raw = uri[5:].split("#", 1)[0]
-        raw = raw.split("?", 1)[0]
-        if "@" not in raw:
-            raw = base64.urlsafe_b64decode(
-                raw + "=" * (-len(raw) % 4)
-            ).decode()
-        else:
-            raw = unquote(raw)
-        credentials, server = raw.rsplit("@", 1)
-        method, password = credentials.split(":", 1)
-        server_host, server_port = server.rsplit(":", 1)
-        outbound = {
-            "protocol": "shadowsocks",
-            "settings": {
-                "servers": [{
-                    "address": server_host,
-                    "port": int(server_port),
-                    "method": method,
-                    "password": password,
-                }]
-            },
-        }
-
-    else:
-        raise ValueError("Unsupported protocol: " + scheme)
-
+def params_of(parsed):
     return {
-        "log": {"loglevel": "error"},
-        "inbounds": [{
-            "listen": "127.0.0.1",
-            "port": port,
-            "protocol": "socks",
-            "settings": {"udp": False},
-        }],
-        "outbounds": [outbound],
+        key: values[-1]
+        for key, values in parse_qs(
+            parsed.query, keep_blank_values=True
+        ).items()
     }
 
 
-def test_node(uri):
-    local_port = 20000 + (os.getpid() % 10000)
-    local_port += hash(uri) % 1000
+def host_port(parsed):
+    if not parsed.hostname or not parsed.port:
+        raise ValueError("Missing host or port")
+    return parsed.hostname, parsed.port
+
+
+def tls_config(params, default_enabled=False):
+    security = params.get("security", "")
+    enabled = security in ("tls", "reality") or (
+        default_enabled and security != "none"
+    )
+
+    if not enabled:
+        return None
+
+    tls = {
+        "enabled": True,
+        "server_name": (
+            params.get("sni")
+            or params.get("servername")
+            or ""
+        ),
+        "insecure": params.get(
+            "allowInsecure", "0"
+        ).lower() in ("1", "true"),
+    }
+
+    if params.get("alpn"):
+        tls["alpn"] = params["alpn"].split(",")
+
+    if params.get("fp"):
+        tls["utls"] = {
+            "enabled": True,
+            "fingerprint": params["fp"],
+        }
+
+    if security == "reality":
+        public_key = params.get("pbk") or params.get("publicKey")
+        short_id = params.get("sid") or params.get("shortId")
+
+        if not public_key or short_id is None:
+            raise ValueError("Missing Reality parameters")
+
+        tls["reality"] = {
+            "enabled": True,
+            "public_key": public_key,
+            "short_id": short_id,
+        }
+
+    return tls
+
+
+def add_transport(outbound, params):
+    network = params.get("type", "tcp").lower()
+
+    if network in ("", "tcp"):
+        return
+
+    if network == "ws":
+        transport = {
+            "type": "ws",
+            "path": params.get("path", "/"),
+        }
+        if params.get("host"):
+            transport["headers"] = {"Host": params["host"]}
+
+    elif network == "grpc":
+        transport = {
+            "type": "grpc",
+            "service_name": (
+                params.get("serviceName")
+                or params.get("service_name")
+                or ""
+            ),
+        }
+
+    elif network in ("httpupgrade", "http-upgrade"):
+        transport = {
+            "type": "httpupgrade",
+            "path": params.get("path", "/"),
+        }
+        if params.get("host"):
+            transport["headers"] = {"Host": params["host"]}
+
+    else:
+        raise ValueError(f"Unsupported transport: {network}")
+
+    outbound["transport"] = transport
+
+
+def parse_vless(parsed, params):
+    host, port = host_port(parsed)
+    user_id = unquote(parsed.username or "")
+
+    if not user_id:
+        raise ValueError("Missing VLESS UUID")
+
+    outbound = {
+        "type": "vless",
+        "tag": "proxy",
+        "server": host,
+        "server_port": port,
+        "uuid": user_id,
+    }
+
+    if params.get("flow"):
+        outbound["flow"] = params["flow"]
+
+    tls = tls_config(params, default_enabled=False)
+    if tls:
+        outbound["tls"] = tls
+
+    add_transport(outbound, params)
+    return outbound
+
+
+def parse_ss(uri):
+    raw = uri[len("ss://"):].split("#", 1)[0]
+    raw = raw.split("?", 1)[0]
+
+    if "@" in raw:
+        userinfo, server = raw.rsplit("@", 1)
+        if ":" not in userinfo:
+            userinfo = decode_b64(userinfo)
+    else:
+        decoded = decode_b64(raw)
+        userinfo, server = decoded.rsplit("@", 1)
+
+    method, password = userinfo.split(":", 1)
+    parsed_server = urlsplit("ss://" + server)
+    host, port = host_port(parsed_server)
+
+    return {
+        "type": "shadowsocks",
+        "tag": "proxy",
+        "server": host,
+        "server_port": port,
+        "method": unquote(method),
+        "password": unquote(password),
+    }
+
+
+def parse_trojan(parsed, params):
+    host, port = host_port(parsed)
+    password = unquote(parsed.username or "")
+
+    if not password:
+        raise ValueError("Missing Trojan password")
+
+    outbound = {
+        "type": "trojan",
+        "tag": "proxy",
+        "server": host,
+        "server_port": port,
+        "password": password,
+    }
+
+    tls = tls_config(params, default_enabled=True)
+    if tls:
+        outbound["tls"] = tls
+
+    add_transport(outbound, params)
+    return outbound
+
+
+def parse_hysteria2(parsed, params):
+    host, port = host_port(parsed)
+    password = unquote(
+        parsed.password or parsed.username or ""
+    )
+
+    if not password:
+        raise ValueError("Missing Hysteria2 password")
+
+    outbound = {
+        "type": "hysteria2",
+        "tag": "proxy",
+        "server": host,
+        "server_port": port,
+        "password": password,
+        "tls": {
+            "enabled": True,
+            "server_name": (
+                params.get("sni")
+                or params.get("servername")
+                or ""
+            ),
+            "insecure": params.get(
+                "insecure", "0"
+            ).lower() in ("1", "true"),
+        },
+    }
+
+    if params.get("alpn"):
+        outbound["tls"]["alpn"] = params["alpn"].split(",")
+
+    if params.get("obfs") and params.get("obfs-password"):
+        outbound["obfs"] = {
+            "type": params["obfs"],
+            "password": params["obfs-password"],
+        }
+
+    return outbound
+
+
+def parse_tuic(parsed, params):
+    host, port = host_port(parsed)
+    user_id = unquote(parsed.username or "")
+    password = unquote(parsed.password or "")
+
+    if not user_id or not password:
+        raise ValueError("Missing TUIC credentials")
+
+    outbound = {
+        "type": "tuic",
+        "tag": "proxy",
+        "server": host,
+        "server_port": port,
+        "uuid": user_id,
+        "password": password,
+        "congestion_control": params.get(
+            "congestion_control", "cubic"
+        ),
+        "udp_relay_mode": params.get(
+            "udp_relay_mode", "native"
+        ),
+        "tls": {
+            "enabled": True,
+            "server_name": (
+                params.get("sni")
+                or params.get("servername")
+                or ""
+            ),
+            "insecure": params.get(
+                "insecure", "0"
+            ).lower() in ("1", "true"),
+        },
+    }
+
+    if params.get("alpn"):
+        outbound["tls"]["alpn"] = params["alpn"].split(",")
+
+    return outbound
+
+
+def build_outbound(uri):
+    uri = uri.strip()
+
+    if uri.startswith("ss://"):
+        return parse_ss(uri)
+
+    parsed = urlsplit(uri)
+    scheme = parsed.scheme.lower()
+    params = params_of(parsed)
+
+    parsers = {
+        "vless": parse_vless,
+        "trojan": parse_trojan,
+        "hysteria2": parse_hysteria2,
+        "hy2": parse_hysteria2,
+        "tuic": parse_tuic,
+    }
+
+    if scheme not in parsers:
+        raise ValueError(f"Unsupported protocol: {scheme}")
+
+    return parsers[scheme](parsed, params)
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def wait_for_proxy(port, process):
+    deadline = time.time() + 5
+
+    while time.time() < deadline:
+        if process.poll() is not None:
+            return False
+
+        try:
+            with socket.create_connection(
+                ("127.0.0.1", port), timeout=0.3
+            ):
+                return True
+        except OSError:
+            time.sleep(0.15)
+
+    return False
+
+
+def test_gemini(port):
+    proxy = f"socks5h://127.0.0.1:{port}"
+    proxies = {"http": proxy, "https": proxy}
+
+    for url in TEST_URLS:
+        try:
+            response = requests.get(
+                url,
+                proxies=proxies,
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=(8, 12),
+                allow_redirects=True,
+            )
+
+            if 200 <= response.status_code < 400:
+                return True
+
+            if (
+                "generativelanguage.googleapis.com" in url
+                and response.status_code == 404
+            ):
+                return True
+
+        except requests.RequestException:
+            pass
+
+    return False
+
+
+def test_one(uri):
+    process = None
+    started = time.perf_counter()
 
     try:
-        config = make_config(uri, local_port)
+        outbound = build_outbound(uri)
+        port = free_port()
+
+        config = {
+            "log": {"level": "error"},
+            "inbounds": [{
+                "type": "socks",
+                "tag": "socks-in",
+                "listen": "127.0.0.1",
+                "listen_port": port,
+            }],
+            "outbounds": [outbound],
+            "route": {"final": "proxy"},
+        }
 
         with tempfile.TemporaryDirectory() as folder:
             config_path = os.path.join(folder, "config.json")
-            with open(config_path, "w", encoding="utf-8") as f:
-                json.dump(config, f)
 
-            process = subprocess.Popen(
-                [XRAY, "run", "-c", config_path],
+            with open(config_path, "w", encoding="utf-8") as file:
+                json.dump(config, file)
+
+            check = subprocess.run(
+                [SING_BOX, "check", "-c", config_path],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=10,
             )
 
-            start = time.monotonic()
-            try:
-                for _ in range(30):
-                    if process.poll() is not None:
-                        return None
-                    try:
-                        with socket.create_connection(
-                            ("127.0.0.1", local_port), timeout=0.2
-                        ):
-                            break
-                    except OSError:
-                        time.sleep(0.1)
-                else:
+            if check.returncode != 0:
+                return None
+
+            with open(os.devnull, "w") as devnull:
+                process = subprocess.Popen(
+                    [SING_BOX, "run", "-c", config_path],
+                    stdout=devnull,
+                    stderr=devnull,
+                )
+
+                if not wait_for_proxy(port, process):
                     return None
 
-                session = requests.Session()
-                session.proxies = {
-                    "http": f"socks5h://127.0.0.1:{local_port}",
-                    "https": f"socks5h://127.0.0.1:{local_port}",
-                }
+                if not test_gemini(port):
+                    return None
 
-                for url in TEST_URLS:
-                    try:
-                        response = session.get(url, timeout=TIMEOUT)
-                        if response.status_code < 500:
-                            return {
-                                "uri": uri,
-                                "latency": round((time.monotonic() - start) * 1000),
-                                "status": response.status_code,
-                            }
-                    except requests.RequestException:
-                        continue
-
-                return None
-            finally:
-                process.terminate()
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+        return {
+            "uri": uri,
+            "latency": round(
+                (time.perf_counter() - started) * 1000, 2
+            ),
+            "status": "working",
+        }
 
     except Exception:
         return None
 
+    finally:
+        if process is not None:
+            try:
+                process.terminate()
+                process.wait(timeout=2)
+            except Exception:
+                process.kill()
+
 
 def probe_all(nodes):
+    global SING_BOX
+
+    binary = shutil.which(SING_BOX)
+    if binary is None and os.path.isfile(SING_BOX):
+        binary = os.path.abspath(SING_BOX)
+
+    if binary is None:
+        raise RuntimeError(
+            "sing-box executable not found"
+        )
+
+    SING_BOX = binary
     results = []
+
+    print(f"Testing {len(nodes)} nodes...")
+
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = [executor.submit(test_node, node) for node in nodes]
+        futures = [
+            executor.submit(test_one, node)
+            for node in nodes
+        ]
+
+        completed = 0
+
         for future in as_completed(futures):
+            completed += 1
             result = future.result()
+
             if result:
                 results.append(result)
 
-    return sorted(results, key=lambda x: x["latency"])
+            if completed % 25 == 0:
+                print(
+                    f"Progress: {completed}/{len(nodes)} | "
+                    f"Working: {len(results)}"
+                )
+
+    results.sort(key=lambda item: item["latency"])
+
+    print(f"Working nodes: {len(results)}")
+    return results
