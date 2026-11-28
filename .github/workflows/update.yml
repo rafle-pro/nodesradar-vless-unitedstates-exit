@@ -21,6 +21,9 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       SING_BOX: ./sing-box
+      MAX_WORKERS: "8"
+      MAX_CANDIDATES: "300"
+      MAX_SPEED_TESTS: "50"
 
     steps:
       - name: Checkout repository
@@ -55,7 +58,9 @@ jobs:
           fi
 
           curl -fL "$URL" -o sing-box.tar.gz
+
           mkdir -p singbox-extract
+
           tar -xzf sing-box.tar.gz -C singbox-extract
 
           BIN=$(find singbox-extract -type f -name sing-box -perm -111 | head -n 1)
@@ -73,36 +78,74 @@ jobs:
       - name: Validate Python files
         run: |
           python -m py_compile filter.py probe.py
-          echo "Python files are valid."
 
-      - name: Generate both subscriptions
-        timeout-minutes: 35
+      - name: Generate candidate lists
+        timeout-minutes: 5
         run: |
           python -u filter.py
 
+      - name: Test VLESS nodes and generate subscriptions
+        timeout-minutes: 38
+        run: |
+          python -u probe.py
+
       - name: Check subscription outputs
         run: |
-          set -e
+          set -euo pipefail
 
           test -s vless-ws-tls.txt
           test -s vless-ws-tls-all.txt
+          test -s report.json
 
-          echo "US subscription:"
-          wc -c vless-ws-tls.txt
+          python - <<'PY'
+          import base64
 
-          echo "All countries subscription:"
-          wc -c vless-ws-tls-all.txt
+          for filename in (
+              "vless-ws-tls.txt",
+              "vless-ws-tls-all.txt"
+          ):
+              with open(filename, "r", encoding="utf-8") as f:
+                  content = f.read().strip()
 
-      - name: Commit both subscriptions
+              decoded = base64.b64decode(
+                  content,
+                  validate=True
+              ).decode("utf-8")
+
+              nodes = [
+                  x for x in decoded.splitlines()
+                  if x.startswith("vless://")
+              ]
+
+              print(f"{filename}: {len(nodes)} nodes")
+
+          PY
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vless-test-report
+          path: report.json
+          if-no-files-found: warn
+
+      - name: Commit subscriptions and report
         run: |
+          set -euo pipefail
+
+          rm -f candidates.json us_subscription.tmp
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add vless-ws-tls.txt vless-ws-tls-all.txt
+          git add \
+            vless-ws-tls.txt \
+            vless-ws-tls-all.txt \
+            report.json
 
           if ! git diff --cached --quiet; then
             git commit -m "Update VLESS WS TLS subscriptions"
             git push
           else
-            echo "Subscriptions have not changed."
+            echo "No changes detected."
           fi
