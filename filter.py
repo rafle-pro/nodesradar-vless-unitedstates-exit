@@ -1,90 +1,107 @@
+
 import base64
 import re
-import os
-from urllib.parse import unquote, urlsplit, parse_qs
-
 import requests
 
+from urllib.parse import urlsplit, parse_qs, unquote
+
 SOURCE = "https://radarhub.top/protocols/vless.txt"
-OUTPUT = "vless-ws-tls.txt"
 
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+US_OUTPUT = "vless-ws-tls.txt"
+ALL_OUTPUT = "vless-ws-tls-all.txt"
+
+TIMEOUT = 40
 
 
-def decode_subscription(data):
-    data = data.strip()
+def decode_subscription(text):
+    text = text.strip()
 
-    if not data:
-        return []
-
-    if re.search(r"(?m)^vless://", data, re.I):
-        return [
-            line.strip()
-            for line in data.splitlines()
-            if line.strip()
-        ]
-
-    compact = re.sub(r"\s+", "", data)
-    compact += "=" * (-len(compact) % 4)
+    if "vless://" in text:
+        return text
 
     try:
         decoded = base64.b64decode(
-            compact
-        ).decode("utf-8")
+            text + "=" * (-len(text) % 4)
+        ).decode("utf-8", errors="ignore")
 
-        return [
-            line.strip()
-            for line in decoded.splitlines()
-            if line.strip()
-        ]
+        if "vless://" in decoded:
+            return decoded
     except Exception:
-        return []
+        pass
+
+    return text
 
 
-def is_us_node(line):
+def get_vless_nodes(text):
+    decoded = decode_subscription(text)
+
+    nodes = []
+    seen = set()
+
+    for line in decoded.splitlines():
+        line = line.strip()
+
+        if not line.startswith("vless://"):
+            continue
+
+        if line not in seen:
+            nodes.append(line)
+            seen.add(line)
+
+    return nodes
+
+
+def is_ws_tls(node):
     try:
-        remark = unquote(
-            urlsplit(line).fragment
-        ).lower()
-
-        return bool(re.search(
-            r"(united[\s_-]*states|u\.s\.a\.?|🇺🇸|(?:^|[\s_-])us(?:$|[\s_-]))",
-            remark,
-        ))
-    except Exception:
-        return False
-
-
-def is_vless_ws_tls(line):
-    try:
-        parsed = urlsplit(line)
+        parsed = urlsplit(node)
 
         if parsed.scheme.lower() != "vless":
             return False
 
-        params = parse_qs(
-            parsed.query,
-            keep_blank_values=True,
-        )
+        params = parse_qs(parsed.query)
 
-        network = params.get(
-            "type", [""]
-        )[-1].lower()
+        network = params.get("type", [""])[0].lower()
+        security = params.get("security", [""])[0].lower()
 
-        security = params.get(
-            "security", [""]
-        )[-1].lower()
+        return network == "ws" and security == "tls"
 
-        return (
-            network == "ws"
-            and security == "tls"
-            and parsed.hostname is not None
-            and parsed.port is not None
-            and parsed.username is not None
+    except Exception:
+        return False
+
+
+def is_us_node(node):
+    try:
+        remark = unquote(urlsplit(node).fragment).lower()
+
+        patterns = [
+            r"\busa\b",
+            r"\bu\.s\.a\b",
+            r"\bunited states\b",
+            r"\bunited states of america\b",
+            r"\bu\.s\.\b",
+            r"🇺🇸",
+            r"\bamerica\b",
+            r"\bus\b",
+        ]
+
+        return any(
+            re.search(pattern, remark)
+            for pattern in patterns
         )
 
     except Exception:
         return False
+
+
+def encode_subscription(nodes, filename):
+    content = "\n".join(nodes)
+
+    encoded = base64.b64encode(
+        content.encode("utf-8")
+    ).decode("ascii")
+
+    with open(filename, "w", encoding="utf-8") as file:
+        file.write(encoded)
 
 
 def main():
@@ -92,45 +109,36 @@ def main():
 
     response = requests.get(
         SOURCE,
-        headers=HEADERS,
-        timeout=90,
+        timeout=TIMEOUT,
+        headers={"User-Agent": "Mozilla/5.0"}
     )
     response.raise_for_status()
 
-    nodes = decode_subscription(response.text)
+    source_nodes = get_vless_nodes(response.text)
 
-    selected = []
-    seen = set()
+    print(f"Total VLESS nodes: {len(source_nodes)}")
 
-    for node in nodes:
-        if node in seen:
-            continue
+    ws_tls_nodes = [
+        node for node in source_nodes
+        if is_ws_tls(node)
+    ]
 
-        if is_us_node(node) and is_vless_ws_tls(node):
-            selected.append(node)
-            seen.add(node)
+    print(f"VLESS WS TLS nodes: {len(ws_tls_nodes)}")
 
-    print(f"Total source nodes: {len(nodes)}")
-    print(f"US VLESS WS TLS nodes: {len(selected)}")
+    us_nodes = [
+        node for node in ws_tls_nodes
+        if is_us_node(node)
+    ]
 
-    if not selected:
-        raise RuntimeError(
-            "No matching nodes found. Previous output preserved."
-        )
+    encode_subscription(us_nodes, US_OUTPUT)
+    encode_subscription(ws_tls_nodes, ALL_OUTPUT)
 
-    encoded = base64.b64encode(
-        "\n".join(selected).encode("utf-8")
-    ).decode("ascii")
-
-    temp_output = OUTPUT + ".tmp"
-
-    with open(temp_output, "w", encoding="utf-8") as file:
-        file.write(encoded + "\n")
-
-    os.replace(temp_output, OUTPUT)
-
-    print(f"Published nodes: {len(selected)}")
-    print(f"Output file: {OUTPUT}")
+    print("--------------------------------")
+    print(f"US nodes: {len(us_nodes)}")
+    print(f"All countries: {len(ws_tls_nodes)}")
+    print(f"Created: {US_OUTPUT}")
+    print(f"Created: {ALL_OUTPUT}")
+    print("--------------------------------")
 
 
 if __name__ == "__main__":
