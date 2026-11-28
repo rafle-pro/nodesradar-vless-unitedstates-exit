@@ -1,4 +1,3 @@
-
 import os
 import re
 import json
@@ -18,6 +17,10 @@ from threading import Lock
 from urllib.parse import urlsplit, parse_qs, unquote
 
 
+# =========================================================
+# SETTINGS
+# =========================================================
+
 SING_BOX = os.environ.get("SING_BOX", "./sing-box")
 
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "8"))
@@ -26,8 +29,10 @@ MAX_SPEED_TESTS = int(os.environ.get("MAX_SPEED_TESTS", "50"))
 
 TOP_COUNT = 20
 
+MIN_SUCCESS_RATE = 0.80
+MAX_LATENCY_MS = 2000
+
 CANDIDATES_FILE = "candidates.json"
-US_TEMP_FILE = "us_subscription.tmp"
 
 ALL_OUTPUT = "vless-ws-tls-all.txt"
 US_OUTPUT = "vless-ws-tls.txt"
@@ -51,6 +56,23 @@ FAILURE_COUNTS = Counter()
 FAILURE_LOCK = Lock()
 
 
+# =========================================================
+# VALIDATION
+# =========================================================
+
+def validate_settings():
+    if MAX_WORKERS < 1:
+        raise ValueError("MAX_WORKERS must be at least 1")
+
+    if MAX_CANDIDATES < 1:
+        raise ValueError("MAX_CANDIDATES must be at least 1")
+
+    if MAX_SPEED_TESTS < TOP_COUNT:
+        raise ValueError(
+            "MAX_SPEED_TESTS must be at least TOP_COUNT (20)"
+        )
+
+
 def record_failure(reason):
     with FAILURE_LOCK:
         FAILURE_COUNTS[reason] += 1
@@ -65,6 +87,58 @@ def params_of(parsed):
         ).items()
     }
 
+
+# =========================================================
+# COUNTRY DETECTION
+# =========================================================
+
+def is_us_node(uri):
+    try:
+        remark = unquote(
+            urlsplit(uri).fragment
+        ).lower()
+
+        patterns = [
+            r"\busa\b",
+            r"\bu\.s\.a\b",
+            r"\bunited states\b",
+            r"\bunited states of america\b",
+            r"🇺🇸",
+            r"\bamerica\b",
+            r"^us$",
+            r"\bus[-_]\w+",
+        ]
+
+        return any(
+            re.search(pattern, remark)
+            for pattern in patterns
+        )
+
+    except Exception:
+        return False
+
+
+def country_key(uri):
+    remark = unquote(
+        urlsplit(uri).fragment
+    )
+
+    flag = re.search(
+        r"[\U0001F1E6-\U0001F1FF]{2}",
+        remark
+    )
+
+    if flag:
+        return flag.group(0)
+
+    words = remark.strip().split()
+
+    return words[0].lower() if words else "unknown"
+
+
+# =========================================================
+# SING-BOX CONFIG
+# =========================================================
 
 def build_outbound(uri):
     parsed = urlsplit(uri.strip())
@@ -130,6 +204,10 @@ def build_outbound(uri):
 
     return outbound
 
+
+# =========================================================
+# PROXY MANAGEMENT
+# =========================================================
 
 def free_port():
     with socket.socket() as sock:
@@ -269,6 +347,10 @@ def proxy_settings(port):
     }
 
 
+# =========================================================
+# CONNECTION TEST
+# =========================================================
+
 def request_latency(session, url):
     response = session.get(
         url,
@@ -277,15 +359,17 @@ def request_latency(session, url):
         stream=True,
     )
 
-    status = response.status_code
-    latency = response.elapsed.total_seconds() * 1000
+    try:
+        status = response.status_code
+        latency = response.elapsed.total_seconds() * 1000
 
-    response.close()
+        if status >= 500:
+            raise RuntimeError(f"HTTP_{status}")
 
-    if status >= 500:
-        raise RuntimeError(f"HTTP_{status}")
+        return latency
 
-    return latency
+    finally:
+        response.close()
 
 
 def test_one(uri):
@@ -294,7 +378,6 @@ def test_one(uri):
 
     try:
         proxy = launch_proxy(uri)
-
         port = proxy[3]
 
         session = requests.Session()
@@ -305,7 +388,7 @@ def test_one(uri):
 
         latencies = []
         successes = 0
-        total = len(TEST_URLS) + 2
+        total = 5
 
         for url in TEST_URLS:
             try:
@@ -314,13 +397,9 @@ def test_one(uri):
                 )
                 successes += 1
 
-            except requests.exceptions.RequestException:
-                pass
-
             except Exception:
                 pass
 
-        # Two additional requests to measure consistency.
         for _ in range(2):
             try:
                 latencies.append(
@@ -376,6 +455,10 @@ def test_one(uri):
     return None
 
 
+# =========================================================
+# OPTIONAL SPEED TEST
+# =========================================================
+
 def measure_speed(uri):
     proxy = None
     session = None
@@ -393,25 +476,23 @@ def measure_speed(uri):
         download_speed = None
         upload_speed = None
 
-        # Optional Cloudflare download test.
+        # Optional download test.
         try:
             start = time.monotonic()
 
-            response = session.get(
+            with session.get(
                 CLOUDFLARE_DOWNLOAD,
                 timeout=(8, 20),
                 stream=True,
-            )
+            ) as response:
 
-            response.raise_for_status()
+                response.raise_for_status()
 
-            downloaded = 0
+                downloaded = 0
 
-            for chunk in response.iter_content(65536):
-                if chunk:
-                    downloaded += len(chunk)
-
-            response.close()
+                for chunk in response.iter_content(65536):
+                    if chunk:
+                        downloaded += len(chunk)
 
             elapsed = time.monotonic() - start
 
@@ -425,22 +506,21 @@ def measure_speed(uri):
                 "CLOUDFLARE_DOWNLOAD_UNAVAILABLE"
             )
 
-        # Optional Cloudflare upload test.
+        # Optional upload test.
         try:
             payload = os.urandom(512 * 1024)
-
             start = time.monotonic()
 
-            response = session.post(
+            with session.post(
                 CLOUDFLARE_UPLOAD,
                 data=payload,
                 headers={
                     "Content-Type": "application/octet-stream"
                 },
                 timeout=(8, 20),
-            )
+            ) as response:
 
-            response.raise_for_status()
+                response.raise_for_status()
 
             elapsed = time.monotonic() - start
 
@@ -448,8 +528,6 @@ def measure_speed(uri):
                 upload_speed = (
                     len(payload) * 8 / elapsed / 1_000_000
                 )
-
-            response.close()
 
         except Exception:
             record_failure(
@@ -469,28 +547,21 @@ def measure_speed(uri):
         stop_proxy(proxy)
 
 
-def country_key(uri):
-    remark = unquote(
-        urlsplit(uri).fragment
-    )
-
-    flag = re.search(
-        r"[\U0001F1E6-\U0001F1FF]{2}",
-        remark
-    )
-
-    if flag:
-        return flag.group(0)
-
-    words = remark.strip().split()
-
-    return words[0].lower() if words else "unknown"
-
+# =========================================================
+# CANDIDATE SELECTION
+# =========================================================
 
 def select_candidates(nodes):
     groups = defaultdict(list)
 
+    seen = set()
+
     for uri in nodes:
+        if uri in seen:
+            continue
+
+        seen.add(uri)
+
         key = country_key(uri)
 
         digest = hashlib.sha256(
@@ -503,8 +574,6 @@ def select_candidates(nodes):
         groups[key].sort()
 
     selected = []
-
-    # Round-robin across country/name groups.
     keys = sorted(groups)
 
     while len(selected) < MAX_CANDIDATES:
@@ -527,48 +596,96 @@ def select_candidates(nodes):
     return selected
 
 
+# =========================================================
+# HEALTH FILTER
+# =========================================================
+
+def health_filter(results):
+    eligible = []
+
+    for item in results:
+
+        if item["success_rate"] < MIN_SUCCESS_RATE:
+            record_failure("HEALTH_LOW_SUCCESS_RATE")
+            continue
+
+        if item["latency"] > MAX_LATENCY_MS:
+            record_failure("HEALTH_HIGH_LATENCY")
+            continue
+
+        eligible.append(item)
+
+    return eligible
+
+
+# =========================================================
+# RANKING
+# =========================================================
+
 def score_result(item):
-    stability = item["success_rate"] * 100
+    metrics = {
+        "stability": (
+            item["success_rate"] * 100,
+            0.40
+        ),
 
-    latency_score = max(
-        0,
-        100 - item["latency"] / 10
+        "latency": (
+            max(0, 100 - item["latency"] / 20),
+            0.15
+        ),
+
+        "jitter": (
+            max(0, 100 - item["jitter"] / 10),
+            0.10
+        ),
+    }
+
+    # Missing speed values are omitted.
+    # They never receive an artificial neutral score.
+
+    if item["download"] is not None:
+        metrics["download"] = (
+            min(100, item["download"] * 2),
+            0.30
+        )
+
+    if item["upload"] is not None:
+        metrics["upload"] = (
+            min(100, item["upload"] * 5),
+            0.05
+        )
+
+    total_weight = sum(
+        weight
+        for _, weight in metrics.values()
     )
 
-    jitter_score = max(
-        0,
-        100 - item["jitter"] / 5
-    )
+    if total_weight <= 0:
+        return 0.0
 
-    download_score = (
-        min(100, item["download"] * 2)
-        if item["download"] is not None
-        else 50
-    )
-
-    upload_score = (
-        min(100, item["upload"] * 5)
-        if item["upload"] is not None
-        else 50
-    )
-
-    score = (
-        stability * 0.35
-        + download_score * 0.30
-        + latency_score * 0.15
-        + jitter_score * 0.15
-        + upload_score * 0.05
-    )
+    score = sum(
+        value * weight
+        for value, weight in metrics.values()
+    ) / total_weight
 
     return round(score, 2)
 
 
+# =========================================================
+# REPORT HELPERS
+# =========================================================
+
 def safe_node_info(uri):
     parsed = urlsplit(uri)
 
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+
     return {
         "server": parsed.hostname,
-        "port": parsed.port,
+        "port": port,
         "remark": unquote(parsed.fragment)[:100],
     }
 
@@ -576,7 +693,11 @@ def safe_node_info(uri):
 def write_json(data, filename):
     temp = filename + ".new"
 
-    with open(temp, "w", encoding="utf-8") as file:
+    with open(
+        temp,
+        "w",
+        encoding="utf-8"
+    ) as file:
         json.dump(
             data,
             file,
@@ -587,7 +708,11 @@ def write_json(data, filename):
     os.replace(temp, filename)
 
 
-def encode_subscription(nodes, filename):
+# =========================================================
+# SUBSCRIPTION ENCODING
+# =========================================================
+
+def encode_to_temp(nodes, filename):
     content = "\n".join(nodes)
 
     encoded = base64.b64encode(
@@ -596,16 +721,89 @@ def encode_subscription(nodes, filename):
 
     temp = filename + ".new"
 
-    with open(temp, "w", encoding="utf-8") as file:
+    with open(
+        temp,
+        "w",
+        encoding="utf-8"
+    ) as file:
         file.write(encoded)
 
-    os.replace(temp, filename)
+    return temp
 
+
+def publish_pair(global_nodes, us_nodes):
+    global_temp = encode_to_temp(
+        global_nodes,
+        ALL_OUTPUT
+    )
+
+    us_temp = encode_to_temp(
+        us_nodes,
+        US_OUTPUT
+    )
+
+    backups = {}
+    replaced = []
+
+    try:
+        # Back up existing outputs first.
+        for filename in (ALL_OUTPUT, US_OUTPUT):
+
+            if os.path.exists(filename):
+                backup = filename + ".backup"
+
+                shutil.copy2(
+                    filename,
+                    backup
+                )
+
+                backups[filename] = backup
+
+        # Replace both outputs.
+        os.replace(global_temp, ALL_OUTPUT)
+        replaced.append(ALL_OUTPUT)
+
+        os.replace(us_temp, US_OUTPUT)
+        replaced.append(US_OUTPUT)
+
+    except Exception:
+
+        # Roll back any output already replaced.
+        for filename in reversed(replaced):
+
+            if filename in backups:
+                os.replace(
+                    backups[filename],
+                    filename
+                )
+
+            elif os.path.exists(filename):
+                os.remove(filename)
+
+        raise
+
+    finally:
+        for path in (global_temp, us_temp):
+
+            if os.path.exists(path):
+                os.remove(path)
+
+        for backup in backups.values():
+
+            if os.path.exists(backup):
+                os.remove(backup)
+
+
+# =========================================================
+# MAIN
+# =========================================================
 
 def main():
     global SING_BOX
 
     started = time.time()
+
+    validate_settings()
 
     binary = shutil.which(SING_BOX)
 
@@ -613,12 +811,16 @@ def main():
         binary = os.path.abspath(SING_BOX)
 
     if binary is None:
-        raise RuntimeError("sing-box executable not found")
+        raise RuntimeError(
+            "sing-box executable not found"
+        )
 
     SING_BOX = binary
 
     if not os.path.isfile(CANDIDATES_FILE):
-        raise RuntimeError("candidates.json not found")
+        raise RuntimeError(
+            "candidates.json not found"
+        )
 
     with open(
         CANDIDATES_FILE,
@@ -628,13 +830,21 @@ def main():
         nodes = json.load(file)
 
     if not isinstance(nodes, list):
-        raise RuntimeError("Invalid candidates file")
+        raise RuntimeError(
+            "Invalid candidates file"
+        )
 
     candidates = select_candidates(nodes)
 
+    print("--------------------------------")
     print(f"Source candidates: {len(nodes)}")
-    print(f"Selected candidates: {len(candidates)}")
+    print(f"Selected for testing: {len(candidates)}")
     print(f"Workers: {MAX_WORKERS}")
+    print("--------------------------------")
+
+    # -----------------------------------------------------
+    # Test tunnels
+    # -----------------------------------------------------
 
     results = []
 
@@ -669,25 +879,50 @@ def main():
                     f"| Working: {len(results)}"
                 )
 
-    print(f"Tunnel working: {len(results)}")
+    tunnel_successful = len(results)
 
-    # Only the best preliminary candidates get speed tests.
-    results.sort(
-        key=lambda x: (
-            -x["success_rate"],
-            x["latency"],
-            x["jitter"],
+    print(f"Tunnel successful: {tunnel_successful}")
+
+    # -----------------------------------------------------
+    # Health filtering
+    # -----------------------------------------------------
+
+    eligible = health_filter(results)
+
+    print(
+        f"Healthy after filtering: {len(eligible)}"
+    )
+
+    # -----------------------------------------------------
+    # Select speed-test candidates
+    # -----------------------------------------------------
+
+    eligible.sort(
+        key=lambda item: (
+            -item["success_rate"],
+            item["latency"],
+            item["jitter"],
         )
     )
 
-    speed_candidates = results[:MAX_SPEED_TESTS]
+    speed_candidates = eligible[:MAX_SPEED_TESTS]
 
     print(
         f"Speed tests: {len(speed_candidates)}"
     )
 
-    for index, item in enumerate(speed_candidates, 1):
-        download, upload = measure_speed(item["uri"])
+    # -----------------------------------------------------
+    # Run optional speed tests
+    # -----------------------------------------------------
+
+    for index, item in enumerate(
+        speed_candidates,
+        1
+    ):
+
+        download, upload = measure_speed(
+            item["uri"]
+        )
 
         item["download"] = (
             round(download, 2)
@@ -702,54 +937,145 @@ def main():
         )
 
         print(
-            f"Speed test {index}/{len(speed_candidates)} "
+            f"Speed {index}/{len(speed_candidates)} "
             f"| Download: {item['download']} Mbps "
             f"| Upload: {item['upload']} Mbps"
         )
 
-    for item in results:
+    # -----------------------------------------------------
+    # Rank only speed-tested candidates.
+    # This avoids comparing tested nodes with untested nodes.
+    # -----------------------------------------------------
+
+    ranked = list(speed_candidates)
+
+    for item in ranked:
         item["score"] = score_result(item)
 
-    results.sort(
-        key=lambda x: (
-            -x["score"],
-            -x["success_rate"],
-            x["latency"],
+    ranked.sort(
+        key=lambda item: (
+            -item["score"],
+            -item["success_rate"],
+            item["latency"],
+            item["jitter"],
         )
     )
+
+    # Exact URI duplicates are removed.
+    # Different VLESS configurations sharing an endpoint
+    # are intentionally retained.
+    top_nodes = []
+    seen_uris = set()
+
+    for item in ranked:
+
+        if item["uri"] in seen_uris:
+            continue
+
+        seen_uris.add(item["uri"])
+        top_nodes.append(item)
+
+        if len(top_nodes) >= TOP_COUNT:
+            break
+
+    # -----------------------------------------------------
+    # US-flagged healthy nodes
+    # -----------------------------------------------------
+
+    us_eligible = [
+        item
+        for item in eligible
+        if is_us_node(item["uri"])
+    ]
+
+    us_nodes = []
+    seen_us_uris = set()
+
+    for item in us_eligible:
+
+        if item["uri"] in seen_us_uris:
+            continue
+
+        seen_us_uris.add(item["uri"])
+        us_nodes.append(item)
+
+    # -----------------------------------------------------
+    # Build report
+    # -----------------------------------------------------
 
     report = {
         "timestamp": time.strftime(
             "%Y-%m-%d %H:%M:%S UTC",
             time.gmtime()
         ),
+
         "status": "failed",
+
         "source_candidates": len(nodes),
+
         "selected_for_testing": len(candidates),
-        "tunnel_successful": len(results),
+
+        "tunnel_successful": tunnel_successful,
+
+        "eligible_after_health_filter": len(eligible),
+
         "speed_tested": len(speed_candidates),
-        "maximum_candidates": MAX_CANDIDATES,
-        "maximum_speed_tests": MAX_SPEED_TESTS,
+
+        "global_selected": len(top_nodes),
+
+        "us_healthy_count": len(us_nodes),
+
         "required_top_count": TOP_COUNT,
+
+        "maximum_candidates": MAX_CANDIDATES,
+
+        "maximum_speed_tests": MAX_SPEED_TESTS,
+
+        "health_thresholds": {
+            "minimum_success_rate": MIN_SUCCESS_RATE,
+            "maximum_latency_ms": MAX_LATENCY_MS,
+        },
+
         "ranking_weights": {
-            "stability": 35,
+            "stability": 40,
             "download": 30,
             "latency": 15,
-            "jitter": 15,
+            "jitter": 10,
             "upload": 5,
         },
+
+        "missing_speed_policy": (
+            "Missing speed measurements are omitted "
+            "and remaining weights are normalized."
+        ),
+
+        "country_detection": (
+            "Remark or flag only; not GeoIP verified."
+        ),
+
         "failures": dict(FAILURE_COUNTS),
+
         "top_results": [],
+
+        "us_results": [],
+
         "duration_seconds": round(
             time.time() - started,
             2
         ),
     }
 
-    if len(results) < TOP_COUNT:
+    # -----------------------------------------------------
+    # Publication safeguards
+    # -----------------------------------------------------
+
+    if len(top_nodes) < TOP_COUNT:
+
         report["reason"] = (
-            f"Only {len(results)} working nodes; "
-            f"{TOP_COUNT} required. Previous subscriptions preserved."
+            f"Only {len(top_nodes)} healthy, "
+            f"speed-tested unique nodes found; "
+            f"{TOP_COUNT} required. "
+            "Previous subscriptions preserved."
         )
 
         write_json(report, REPORT_FILE)
@@ -758,33 +1084,71 @@ def main():
 
         raise SystemExit(1)
 
-    top_nodes = results[:TOP_COUNT]
+    if not us_nodes:
 
-    report["status"] = "success"
+        report["reason"] = (
+            "No healthy US-flagged nodes found. "
+            "Previous subscriptions preserved."
+        )
+
+        write_json(report, REPORT_FILE)
+
+        print(report["reason"])
+
+        raise SystemExit(1)
+
+    # -----------------------------------------------------
+    # Fill report results
+    # -----------------------------------------------------
 
     report["top_results"] = [
         {
             **safe_node_info(item["uri"]),
+
             "score": item["score"],
+
             "latency_ms": item["latency"],
+
             "jitter_ms": item["jitter"],
+
             "success_rate": item["success_rate"],
+
             "download_mbps": item["download"],
+
             "upload_mbps": item["upload"],
+
         }
         for item in top_nodes
     ]
 
-    # Publish only after successful selection of 20 nodes.
-    encode_subscription(
+    report["us_results"] = [
+        {
+            **safe_node_info(item["uri"]),
+
+            "score": (
+                item.get("score")
+            ),
+
+            "latency_ms": item["latency"],
+
+            "jitter_ms": item["jitter"],
+
+            "success_rate": item["success_rate"],
+
+        }
+        for item in us_nodes
+    ]
+
+    # -----------------------------------------------------
+    # Publish both subscriptions
+    # -----------------------------------------------------
+
+    publish_pair(
         [item["uri"] for item in top_nodes],
-        ALL_OUTPUT
+        [item["uri"] for item in us_nodes]
     )
 
-    if not os.path.isfile(US_TEMP_FILE):
-        raise RuntimeError("US temporary subscription missing")
-
-    os.replace(US_TEMP_FILE, US_OUTPUT)
+    report["status"] = "success"
 
     report["duration_seconds"] = round(
         time.time() - started,
@@ -795,28 +1159,39 @@ def main():
 
     print("--------------------------------")
     print("SUCCESS")
-    print(f"Selected: {len(top_nodes)}")
+    print(f"Global nodes: {len(top_nodes)}")
+    print(f"US-flagged healthy nodes: {len(us_nodes)}")
     print(f"Created: {ALL_OUTPUT}")
     print(f"Created: {US_OUTPUT}")
     print(f"Created: {REPORT_FILE}")
     print("--------------------------------")
 
 
+# =========================================================
+# ENTRY POINT
+# =========================================================
+
 if __name__ == "__main__":
+
     try:
         main()
 
     except Exception as exc:
+
         record_failure(
             f"FATAL_{type(exc).__name__}: {str(exc)[:180]}"
         )
 
         if os.path.isfile(CANDIDATES_FILE):
+
             write_json(
                 {
                     "status": "failed",
+
                     "error": str(exc)[:500],
+
                     "failures": dict(FAILURE_COUNTS),
+
                 },
                 REPORT_FILE
             )
