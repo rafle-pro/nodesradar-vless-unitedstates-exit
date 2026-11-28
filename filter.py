@@ -1,5 +1,6 @@
-
 import base64
+import json
+import os
 import re
 import requests
 
@@ -7,8 +8,8 @@ from urllib.parse import urlsplit, parse_qs, unquote
 
 SOURCE = "https://radarhub.top/protocols/vless.txt"
 
-US_OUTPUT = "vless-ws-tls.txt"
-ALL_OUTPUT = "vless-ws-tls-all.txt"
+CANDIDATES_FILE = "candidates.json"
+US_TEMP_FILE = "us_subscription.tmp"
 
 TIMEOUT = 40
 
@@ -41,10 +42,7 @@ def get_vless_nodes(text):
     for line in decoded.splitlines():
         line = line.strip()
 
-        if not line.startswith("vless://"):
-            continue
-
-        if line not in seen:
+        if line.startswith("vless://") and line not in seen:
             nodes.append(line)
             seen.add(line)
 
@@ -60,8 +58,8 @@ def is_ws_tls(node):
 
         params = parse_qs(parsed.query)
 
-        network = params.get("type", [""])[0].lower()
-        security = params.get("security", [""])[0].lower()
+        network = params.get("type", [""])[-1].lower()
+        security = params.get("security", [""])[-1].lower()
 
         return network == "ws" and security == "tls"
 
@@ -71,17 +69,19 @@ def is_ws_tls(node):
 
 def is_us_node(node):
     try:
-        remark = unquote(urlsplit(node).fragment).lower()
+        remark = unquote(
+            urlsplit(node).fragment
+        ).lower()
 
         patterns = [
             r"\busa\b",
             r"\bu\.s\.a\b",
             r"\bunited states\b",
             r"\bunited states of america\b",
-            r"\bu\.s\.\b",
             r"🇺🇸",
             r"\bamerica\b",
-            r"\bus\b",
+            r"^us$",
+            r"\bus[-_]\w+",
         ]
 
         return any(
@@ -100,8 +100,26 @@ def encode_subscription(nodes, filename):
         content.encode("utf-8")
     ).decode("ascii")
 
-    with open(filename, "w", encoding="utf-8") as file:
+    temp = filename + ".new"
+
+    with open(temp, "w", encoding="utf-8") as file:
         file.write(encoded)
+
+    os.replace(temp, filename)
+
+
+def write_json(data, filename):
+    temp = filename + ".new"
+
+    with open(temp, "w", encoding="utf-8") as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2
+        )
+
+    os.replace(temp, filename)
 
 
 def main():
@@ -112,6 +130,7 @@ def main():
         timeout=TIMEOUT,
         headers={"User-Agent": "Mozilla/5.0"}
     )
+
     response.raise_for_status()
 
     source_nodes = get_vless_nodes(response.text)
@@ -130,14 +149,31 @@ def main():
         if is_us_node(node)
     ]
 
-    encode_subscription(us_nodes, US_OUTPUT)
-    encode_subscription(ws_tls_nodes, ALL_OUTPUT)
+    if not ws_tls_nodes:
+        raise RuntimeError(
+            "No VLESS WS TLS nodes found. Previous outputs preserved."
+        )
+
+    if not us_nodes:
+        raise RuntimeError(
+            "No US nodes detected. Previous outputs preserved."
+        )
+
+    write_json(
+        ws_tls_nodes,
+        CANDIDATES_FILE
+    )
+
+    encode_subscription(
+        us_nodes,
+        US_TEMP_FILE
+    )
 
     print("--------------------------------")
-    print(f"US nodes: {len(us_nodes)}")
-    print(f"All countries: {len(ws_tls_nodes)}")
-    print(f"Created: {US_OUTPUT}")
-    print(f"Created: {ALL_OUTPUT}")
+    print(f"US candidates: {len(us_nodes)}")
+    print(f"Global candidates: {len(ws_tls_nodes)}")
+    print(f"Created: {CANDIDATES_FILE}")
+    print(f"Created: {US_TEMP_FILE}")
     print("--------------------------------")
 
 
