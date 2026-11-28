@@ -1,25 +1,49 @@
-
-import json
 import os
-import shutil
-import socket
-import subprocess
-import tempfile
+import re
+import json
 import time
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from threading import Lock
-from urllib.parse import parse_qs, unquote, urlsplit
-
+import socket
+import shutil
+import hashlib
+import tempfile
+import subprocess
+import statistics
 import requests
 
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Lock
+from urllib.parse import urlsplit, parse_qs, unquote
+
+
 SING_BOX = os.environ.get("SING_BOX", "./sing-box")
-MAX_WORKERS = 12
+
+MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "8"))
+MAX_CANDIDATES = int(os.environ.get("MAX_CANDIDATES", "300"))
+MAX_SPEED_TESTS = int(os.environ.get("MAX_SPEED_TESTS", "50"))
+
+TOP_COUNT = 20
+
+CANDIDATES_FILE = "candidates.json"
+US_TEMP_FILE = "us_subscription.tmp"
+
+ALL_OUTPUT = "vless-ws-tls-all.txt"
+US_OUTPUT = "vless-ws-tls.txt"
+REPORT_FILE = "report.json"
 
 TEST_URLS = [
-    "https://gemini.google.com/",
-    "https://generativelanguage.googleapis.com/",
+    "https://example.com/",
+    "https://www.wikipedia.org/",
+    "https://www.microsoft.com/",
 ]
+
+CLOUDFLARE_DOWNLOAD = (
+    "https://speed.cloudflare.com/__down?bytes=2000000"
+)
+
+CLOUDFLARE_UPLOAD = (
+    "https://speed.cloudflare.com/__up"
+)
 
 FAILURE_COUNTS = Counter()
 FAILURE_LOCK = Lock()
@@ -34,76 +58,10 @@ def params_of(parsed):
     return {
         key: values[-1]
         for key, values in parse_qs(
-            parsed.query, keep_blank_values=True
+            parsed.query,
+            keep_blank_values=True
         ).items()
     }
-
-
-def host_port(parsed):
-    if not parsed.hostname or not parsed.port:
-        raise ValueError("Missing host or port")
-    return parsed.hostname, parsed.port
-
-
-def tls_config(params):
-    if params.get("security", "").lower() != "tls":
-        return None
-
-    tls = {
-        "enabled": True,
-        "server_name": (
-            params.get("sni")
-            or params.get("servername")
-            or ""
-        ),
-        "insecure": params.get(
-            "allowInsecure", "0"
-        ).lower() in ("1", "true"),
-    }
-
-    if params.get("alpn"):
-        tls["alpn"] = params["alpn"].split(",")
-
-    if params.get("fp"):
-        tls["utls"] = {
-            "enabled": True,
-            "fingerprint": params["fp"],
-        }
-
-    return tls
-
-
-def parse_vless(parsed, params):
-    host, port = host_port(parsed)
-    user_id = unquote(parsed.username or "")
-
-    if not user_id:
-        raise ValueError("Missing VLESS UUID")
-
-    outbound = {
-        "type": "vless",
-        "tag": "proxy",
-        "server": host,
-        "server_port": port,
-        "uuid": user_id,
-    }
-
-    tls = tls_config(params)
-    if tls:
-        outbound["tls"] = tls
-
-    transport = {
-        "type": "ws",
-        "path": params.get("path", "/"),
-    }
-
-    if params.get("host"):
-        transport["headers"] = {
-            "Host": params["host"]
-        }
-
-    outbound["transport"] = transport
-    return outbound
 
 
 def build_outbound(uri):
@@ -114,12 +72,61 @@ def build_outbound(uri):
         raise ValueError("Unsupported protocol")
 
     if params.get("type", "").lower() != "ws":
-        raise ValueError("Not a WebSocket node")
+        raise ValueError("Not WebSocket")
 
     if params.get("security", "").lower() != "tls":
-        raise ValueError("Not a TLS node")
+        raise ValueError("Not TLS")
 
-    return parse_vless(parsed, params)
+    if not parsed.hostname or not parsed.port:
+        raise ValueError("Missing server or port")
+
+    user_id = unquote(parsed.username or "")
+
+    if not user_id:
+        raise ValueError("Missing UUID")
+
+    host = params.get("host") or parsed.hostname
+
+    outbound = {
+        "type": "vless",
+        "tag": "proxy",
+        "server": parsed.hostname,
+        "server_port": parsed.port,
+        "uuid": user_id,
+        "tls": {
+            "enabled": True,
+            "server_name": (
+                params.get("sni")
+                or params.get("servername")
+                or host
+            ),
+            "insecure": params.get(
+                "allowInsecure", "0"
+            ).lower() in ("1", "true"),
+        },
+        "transport": {
+            "type": "ws",
+            "path": params.get("path", "/"),
+        },
+    }
+
+    if params.get("alpn"):
+        outbound["tls"]["alpn"] = (
+            params["alpn"].split(",")
+        )
+
+    if params.get("fp"):
+        outbound["tls"]["utls"] = {
+            "enabled": True,
+            "fingerprint": params["fp"],
+        }
+
+    if params.get("host"):
+        outbound["transport"]["headers"] = {
+            "Host": params["host"]
+        }
+
+    return outbound
 
 
 def free_port():
@@ -138,180 +145,450 @@ def wait_for_proxy(port, process):
         try:
             with socket.create_connection(
                 ("127.0.0.1", port),
-                timeout=0.3,
+                timeout=0.3
             ):
                 return True
+
         except OSError:
             time.sleep(0.2)
 
     return False
 
 
-def test_gemini(port):
-    proxy = f"socks5h://127.0.0.1:{port}"
-    proxies = {
-        "http": proxy,
-        "https": proxy,
+def launch_proxy(uri):
+    outbound = build_outbound(uri)
+    port = free_port()
+
+    config = {
+        "log": {
+            "level": "error"
+        },
+        "inbounds": [{
+            "type": "socks",
+            "tag": "socks-in",
+            "listen": "127.0.0.1",
+            "listen_port": port,
+        }],
+        "outbounds": [outbound],
+        "route": {
+            "final": "proxy"
+        },
     }
 
-    successful_latencies = []
-    errors = []
+    folder = tempfile.TemporaryDirectory()
 
-    for url in TEST_URLS:
-        for attempt in range(2):
-            try:
-                response = requests.get(
-                    url,
-                    proxies=proxies,
-                    headers={
-                        "User-Agent": "Mozilla/5.0"
-                    },
-                    timeout=(15, 20),
-                    allow_redirects=True,
-                )
-
-                status = response.status_code
-
-                accepted = (
-                    200 <= status < 400
-                    or (
-                        "generativelanguage.googleapis.com" in url
-                        and status == 404
-                    )
-                )
-
-                if accepted:
-                    latency = (
-                        response.elapsed.total_seconds() * 1000
-                    )
-                    successful_latencies.append(latency)
-                    break
-
-                errors.append(f"HTTP_{status}")
-
-            except requests.exceptions.ConnectTimeout:
-                errors.append("CONNECT_TIMEOUT")
-
-            except requests.exceptions.ReadTimeout:
-                errors.append("READ_TIMEOUT")
-
-            except requests.exceptions.ProxyError as exc:
-                errors.append(
-                    f"PROXY_ERROR: {str(exc)[:180]}"
-                )
-
-            except requests.exceptions.RequestException as exc:
-                errors.append(
-                    f"REQUEST_ERROR: {type(exc).__name__}: {str(exc)[:180]}"
-                )
-
-            if attempt == 0:
-                time.sleep(1)
-
-    if successful_latencies:
-        return round(min(successful_latencies), 2)
-
-    record_failure(
-        errors[-1] if errors else "GEMINI_UNREACHABLE"
+    config_path = os.path.join(
+        folder.name,
+        "config.json"
     )
-    return None
+
+    with open(
+        config_path,
+        "w",
+        encoding="utf-8"
+    ) as file:
+        json.dump(config, file)
+
+    check = subprocess.run(
+        [
+            SING_BOX,
+            "check",
+            "-c",
+            config_path,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+    )
+
+    if check.returncode != 0:
+        folder.cleanup()
+        raise ValueError("INVALID_SING_BOX_CONFIG")
+
+    devnull = open(os.devnull, "w")
+
+    try:
+        process = subprocess.Popen(
+            [
+                SING_BOX,
+                "run",
+                "-c",
+                config_path,
+            ],
+            stdout=devnull,
+            stderr=devnull,
+        )
+
+        if not wait_for_proxy(port, process):
+            raise RuntimeError("SING_BOX_START_FAILED")
+
+        return process, folder, devnull, port
+
+    except Exception:
+        devnull.close()
+        folder.cleanup()
+        raise
+
+
+def stop_proxy(proxy):
+    if proxy is None:
+        return
+
+    process, folder, devnull, _ = proxy
+
+    try:
+        process.terminate()
+        process.wait(timeout=3)
+
+    except Exception:
+        try:
+            process.kill()
+            process.wait(timeout=2)
+        except Exception:
+            pass
+
+    devnull.close()
+    folder.cleanup()
+
+
+def proxy_settings(port):
+    address = f"socks5h://127.0.0.1:{port}"
+
+    return {
+        "http": address,
+        "https": address,
+    }
+
+
+def request_latency(session, url):
+    response = session.get(
+        url,
+        timeout=(7, 10),
+        allow_redirects=True,
+        stream=True,
+    )
+
+    status = response.status_code
+    latency = response.elapsed.total_seconds() * 1000
+
+    response.close()
+
+    if status >= 500:
+        raise RuntimeError(f"HTTP_{status}")
+
+    return latency
 
 
 def test_one(uri):
-    process = None
+    proxy = None
 
     try:
-        outbound = build_outbound(uri)
-        port = free_port()
+        proxy = launch_proxy(uri)
 
-        config = {
-            "log": {"level": "error"},
-            "inbounds": [{
-                "type": "socks",
-                "tag": "socks-in",
-                "listen": "127.0.0.1",
-                "listen_port": port,
-            }],
-            "outbounds": [outbound],
-            "route": {"final": "proxy"},
-        }
+        port = proxy[3]
 
-        with tempfile.TemporaryDirectory() as folder:
-            config_path = os.path.join(
-                folder, "config.json"
-            )
+        session = requests.Session()
+        session.trust_env = False
+        session.proxies.update(
+            proxy_settings(port)
+        )
 
-            with open(
-                config_path, "w", encoding="utf-8"
-            ) as file:
-                json.dump(config, file)
+        latencies = []
+        successes = 0
+        total = len(TEST_URLS) + 2
 
-            check = subprocess.run(
-                [
-                    SING_BOX,
-                    "check",
-                    "-c",
-                    config_path,
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-            )
-
-            if check.returncode != 0:
-                record_failure("INVALID_SING_BOX_CONFIG")
-                return None
-
-            with open(os.devnull, "w") as devnull:
-                process = subprocess.Popen(
-                    [
-                        SING_BOX,
-                        "run",
-                        "-c",
-                        config_path,
-                    ],
-                    stdout=devnull,
-                    stderr=devnull,
+        for url in TEST_URLS:
+            try:
+                latencies.append(
+                    request_latency(session, url)
                 )
+                successes += 1
 
-                if not wait_for_proxy(port, process):
-                    record_failure("SING_BOX_START_FAILED")
-                    return None
+            except requests.exceptions.RequestException:
+                pass
 
-                latency = test_gemini(port)
+            except Exception:
+                pass
 
-                if latency is None:
-                    return None
+        # دو بار تکرار برای سنجش ثبات مقصد اول
+        for _ in range(2):
+            try:
+                latencies.append(
+                    request_latency(
+                        session,
+                        TEST_URLS[0]
+                    )
+                )
+                successes += 1
+
+            except Exception:
+                pass
+
+        session.close()
+
+        success_rate = successes / total
+
+        if successes < 2 or not latencies:
+            record_failure("TUNNEL_TEST_FAILED")
+            return None
+
+        latency = statistics.median(latencies)
+
+        jitter = (
+            statistics.pstdev(latencies)
+            if len(latencies) > 1
+            else 0
+        )
 
         return {
             "uri": uri,
-            "latency": latency,
-            "status": "working",
+            "latency": round(latency, 2),
+            "jitter": round(jitter, 2),
+            "success_rate": round(success_rate, 3),
+            "successes": successes,
+            "attempts": total,
+            "download": None,
+            "upload": None,
         }
 
     except subprocess.TimeoutExpired:
         record_failure("SING_BOX_TIMEOUT")
-        return None
 
     except Exception as exc:
         record_failure(
-            f"EXCEPTION_{type(exc).__name__}: {str(exc)[:180]}"
+            f"{type(exc).__name__}: {str(exc)[:120]}"
         )
-        return None
 
     finally:
-        if process is not None:
-            try:
-                process.terminate()
-                process.wait(timeout=3)
-            except Exception:
-                process.kill()
+        stop_proxy(proxy)
+
+    return None
 
 
-def probe_all(nodes):
+def measure_speed(uri):
+    proxy = None
+
+    try:
+        proxy = launch_proxy(uri)
+        port = proxy[3]
+
+        session = requests.Session()
+        session.trust_env = False
+        session.proxies.update(
+            proxy_settings(port)
+        )
+
+        download_speed = None
+        upload_speed = None
+
+        # Optional Cloudflare download test
+        try:
+            start = time.monotonic()
+
+            response = session.get(
+                CLOUDFLARE_DOWNLOAD,
+                timeout=(8, 20),
+                stream=True,
+            )
+
+            response.raise_for_status()
+
+            downloaded = 0
+
+            for chunk in response.iter_content(65536):
+                if chunk:
+                    downloaded += len(chunk)
+
+            response.close()
+
+            elapsed = time.monotonic() - start
+
+            if downloaded > 0 and elapsed > 0:
+                download_speed = (
+                    downloaded * 8 / elapsed / 1_000_000
+                )
+
+        except Exception:
+            record_failure("CLOUDFLARE_DOWNLOAD_UNAVAILABLE")
+
+        # Optional Cloudflare upload test
+        try:
+            payload = os.urandom(512 * 1024)
+
+            start = time.monotonic()
+
+            response = session.post(
+                CLOUDFLARE_UPLOAD,
+                data=payload,
+                headers={
+                    "Content-Type": "application/octet-stream"
+                },
+                timeout=(8, 20),
+            )
+
+            response.raise_for_status()
+
+            elapsed = time.monotonic() - start
+
+            if elapsed > 0:
+                upload_speed = (
+                    len(payload) * 8 / elapsed / 1_000_000
+                )
+
+            response.close()
+
+        except Exception:
+            record_failure("CLOUDFLARE_UPLOAD_UNAVAILABLE")
+
+        session.close()
+
+        return download_speed, upload_speed
+
+    except Exception:
+        record_failure("SPEED_TEST_PROXY_FAILED")
+        return None, None
+
+    finally:
+        stop_proxy(proxy)
+
+
+def country_key(uri):
+    remark = unquote(
+        urlsplit(uri).fragment
+    )
+
+    flag = re.search(
+        r"[\U0001F1E6-\U0001F1FF]{2}",
+        remark
+    )
+
+    if flag:
+        return flag.group(0)
+
+    words = remark.strip().split()
+
+    return words[0].lower() if words else "unknown"
+
+
+def select_candidates(nodes):
+    groups = defaultdict(list)
+
+    for uri in nodes:
+        key = country_key(uri)
+
+        digest = hashlib.sha256(
+            uri.encode("utf-8")
+        ).hexdigest()
+
+        groups[key].append((digest, uri))
+
+    for key in groups:
+        groups[key].sort()
+
+    selected = []
+
+    # Round-robin across country/name groups
+    keys = sorted(groups)
+
+    while len(selected) < MAX_CANDIDATES:
+        added = False
+
+        for key in keys:
+            if groups[key]:
+                selected.append(
+                    groups[key].pop(0)[1]
+                )
+
+                added = True
+
+                if len(selected) >= MAX_CANDIDATES:
+                    break
+
+        if not added:
+            break
+
+    return selected
+
+
+def score_result(item):
+    stability = item["success_rate"] * 100
+
+    latency_score = max(
+        0,
+        100 - item["latency"] / 10
+    )
+
+    jitter_score = max(
+        0,
+        100 - item["jitter"] / 5
+    )
+
+    download_score = (
+        min(100, item["download"] * 2)
+        if item["download"] is not None
+        else 50
+    )
+
+    upload_score = (
+        min(100, item["upload"] * 5)
+        if item["upload"] is not None
+        else 50
+    )
+
+    score = (
+        stability * 0.35
+        + download_score * 0.30
+        + latency_score * 0.15
+        + jitter_score * 0.15
+        + upload_score * 0.05
+    )
+
+    return round(score, 2)
+
+
+def safe_node_info(uri):
+    parsed = urlsplit(uri)
+
+    return {
+        "server": parsed.hostname,
+        "port": parsed.port,
+        "remark": unquote(parsed.fragment)[:100],
+    }
+
+
+def write_json(data, filename):
+    temp = filename + ".new"
+
+    with open(temp, "w", encoding="utf-8") as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2
+        )
+
+    os.replace(temp, filename)
+
+
+def encode_subscription(nodes, filename):
+    content = "\n".join(nodes)
+
+    encoded = __import__("base64").b64encode(
+        content.encode("utf-8")
+    ).decode("ascii")
+
+    temp = filename + ".new"
+
+    with open(temp, "w", encoding="utf-8") as file:
+        file.write(encoded)
+
+    os.replace(temp, filename)
+
+
+def main():
     global SING_BOX
 
-    FAILURE_COUNTS.clear()
+    started = time.time()
 
     binary = shutil.which(SING_BOX)
 
@@ -322,19 +599,36 @@ def probe_all(nodes):
         raise RuntimeError("sing-box executable not found")
 
     SING_BOX = binary
-    results = []
 
-    print(f"Testing {len(nodes)} nodes...")
+    if not os.path.isfile(CANDIDATES_FILE):
+        raise RuntimeError("candidates.json not found")
+
+    with open(
+        CANDIDATES_FILE,
+        "r",
+        encoding="utf-8"
+    ) as file:
+        nodes = json.load(file)
+
+    if not isinstance(nodes, list):
+        raise RuntimeError("Invalid candidates file")
+
+    candidates = select_candidates(nodes)
+
+    print(f"Source candidates: {len(nodes)}")
+    print(f"Selected candidates: {len(candidates)}")
     print(f"Workers: {MAX_WORKERS}")
+
+    results = []
 
     with ThreadPoolExecutor(
         max_workers=MAX_WORKERS
     ) as executor:
 
-        futures = [
-            executor.submit(test_one, node)
-            for node in nodes
-        ]
+        futures = {
+            executor.submit(test_one, uri): uri
+            for uri in candidates
+        }
 
         completed = 0
 
@@ -343,38 +637,171 @@ def probe_all(nodes):
 
             try:
                 result = future.result()
+
                 if result:
                     results.append(result)
 
             except Exception as exc:
                 record_failure(
-                    f"FUTURE_{type(exc).__name__}: {str(exc)[:180]}"
+                    f"FUTURE_{type(exc).__name__}"
                 )
 
             if completed % 25 == 0:
                 print(
-                    f"Progress: {completed}/{len(nodes)} | "
-                    f"Working: {len(results)}"
+                    f"Progress: {completed}/{len(candidates)} "
+                    f"| Working: {len(results)}"
                 )
 
+    print(f"Tunnel working: {len(results)}")
+
+    # Only the best preliminary candidates get speed tests.
     results.sort(
-        key=lambda item: item["latency"]
+        key=lambda x: (
+            -x["success_rate"],
+            x["latency"],
+            x["jitter"],
+        )
     )
 
-    print("\nFailure diagnostics:")
+    speed_candidates = results[:MAX_SPEED_TESTS]
 
-    if FAILURE_COUNTS:
-        for reason, count in FAILURE_COUNTS.most_common():
-            print(f"{reason}: {count}")
-    else:
-        print("No failures recorded.")
+    print(
+        f"Speed tests: {len(speed_candidates)}"
+    )
 
-    print(f"\nWorking nodes: {len(results)}")
+    for index, item in enumerate(speed_candidates, 1):
+        download, upload = measure_speed(item["uri"])
 
-    if results:
-        print(
-            f"Best measured response time: "
-            f"{results[0]['latency']} ms"
+        item["download"] = (
+            round(download, 2)
+            if download is not None
+            else None
         )
 
-    return results
+        item["upload"] = (
+            round(upload, 2)
+            if upload is not None
+            else None
+        )
+
+        print(
+            f"Speed test {index}/{len(speed_candidates)} "
+            f"| Download: {item['download']} Mbps "
+            f"| Upload: {item['upload']} Mbps"
+        )
+
+    for item in results:
+        item["score"] = score_result(item)
+
+    results.sort(
+        key=lambda x: (
+            -x["score"],
+            -x["success_rate"],
+            x["latency"],
+        )
+    )
+
+    report = {
+        "timestamp": time.strftime(
+            "%Y-%m-%d %H:%M:%S UTC",
+            time.gmtime()
+        ),
+        "status": "failed",
+        "source_candidates": len(nodes),
+        "selected_for_testing": len(candidates),
+        "tunnel_successful": len(results),
+        "speed_tested": len(speed_candidates),
+        "maximum_candidates": MAX_CANDIDATES,
+        "maximum_speed_tests": MAX_SPEED_TESTS,
+        "required_top_count": TOP_COUNT,
+        "ranking_weights": {
+            "stability": 35,
+            "download": 30,
+            "latency": 15,
+            "jitter": 15,
+            "upload": 5,
+        },
+        "failures": dict(FAILURE_COUNTS),
+        "top_results": [],
+        "duration_seconds": round(
+            time.time() - started,
+            2
+        ),
+    }
+
+    if len(results) < TOP_COUNT:
+        report["reason"] = (
+            f"Only {len(results)} working nodes; "
+            f"{TOP_COUNT} required. Previous subscriptions preserved."
+        )
+
+        write_json(report, REPORT_FILE)
+
+        print(report["reason"])
+
+        raise SystemExit(1)
+
+    top_nodes = results[:TOP_COUNT]
+
+    report["status"] = "success"
+
+    report["top_results"] = [
+        {
+            **safe_node_info(item["uri"]),
+            "score": item["score"],
+            "latency_ms": item["latency"],
+            "jitter_ms": item["jitter"],
+            "success_rate": item["success_rate"],
+            "download_mbps": item["download"],
+            "upload_mbps": item["upload"],
+        }
+        for item in top_nodes
+    ]
+
+    # Publish only after successful selection of 20 nodes.
+    encode_subscription(
+        [item["uri"] for item in top_nodes],
+        ALL_OUTPUT
+    )
+
+    if not os.path.isfile(US_TEMP_FILE):
+        raise RuntimeError("US temporary subscription missing")
+
+    os.replace(US_TEMP_FILE, US_OUTPUT)
+
+    report["duration_seconds"] = round(
+        time.time() - started,
+        2
+    )
+
+    write_json(report, REPORT_FILE)
+
+    print("--------------------------------")
+    print("SUCCESS")
+    print(f"Selected: {len(top_nodes)}")
+    print(f"Created: {ALL_OUTPUT}")
+    print(f"Created: {US_OUTPUT}")
+    print(f"Created: {REPORT_FILE}")
+    print("--------------------------------")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+
+    except Exception as exc:
+        record_failure(
+            f"FATAL_{type(exc).__name__}: {str(exc)[:180]}"
+        )
+
+        if os.path.isfile(CANDIDATES_FILE):
+            write_json(
+                {
+                    "status": "failed",
+                    "error": str(exc)[:500],
+                    "failures": dict(FAILURE_COUNTS),
+                },
+                REPORT_FILE
+            )
+
+        raise
