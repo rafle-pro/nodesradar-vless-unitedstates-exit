@@ -1,3 +1,4 @@
+
 import os
 import re
 import json
@@ -9,6 +10,7 @@ import tempfile
 import subprocess
 import statistics
 import requests
+import base64
 
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -160,9 +162,7 @@ def launch_proxy(uri):
     port = free_port()
 
     config = {
-        "log": {
-            "level": "error"
-        },
+        "log": {"level": "error"},
         "inbounds": [{
             "type": "socks",
             "tag": "socks-in",
@@ -170,51 +170,40 @@ def launch_proxy(uri):
             "listen_port": port,
         }],
         "outbounds": [outbound],
-        "route": {
-            "final": "proxy"
-        },
+        "route": {"final": "proxy"},
     }
 
     folder = tempfile.TemporaryDirectory()
-
-    config_path = os.path.join(
-        folder.name,
-        "config.json"
-    )
-
-    with open(
-        config_path,
-        "w",
-        encoding="utf-8"
-    ) as file:
-        json.dump(config, file)
-
-    check = subprocess.run(
-        [
-            SING_BOX,
-            "check",
-            "-c",
-            config_path,
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=10,
-    )
-
-    if check.returncode != 0:
-        folder.cleanup()
-        raise ValueError("INVALID_SING_BOX_CONFIG")
-
-    devnull = open(os.devnull, "w")
+    devnull = None
+    process = None
 
     try:
+        config_path = os.path.join(
+            folder.name,
+            "config.json"
+        )
+
+        with open(
+            config_path,
+            "w",
+            encoding="utf-8"
+        ) as file:
+            json.dump(config, file)
+
+        check = subprocess.run(
+            [SING_BOX, "check", "-c", config_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+
+        if check.returncode != 0:
+            raise ValueError("INVALID_SING_BOX_CONFIG")
+
+        devnull = open(os.devnull, "w")
+
         process = subprocess.Popen(
-            [
-                SING_BOX,
-                "run",
-                "-c",
-                config_path,
-            ],
+            [SING_BOX, "run", "-c", config_path],
             stdout=devnull,
             stderr=devnull,
         )
@@ -225,7 +214,21 @@ def launch_proxy(uri):
         return process, folder, devnull, port
 
     except Exception:
-        devnull.close()
+        if process is not None:
+            try:
+                process.terminate()
+                process.wait(timeout=2)
+
+            except Exception:
+                try:
+                    process.kill()
+                    process.wait(timeout=2)
+                except Exception:
+                    pass
+
+        if devnull is not None:
+            devnull.close()
+
         folder.cleanup()
         raise
 
@@ -237,7 +240,9 @@ def stop_proxy(proxy):
     process, folder, devnull, _ = proxy
 
     try:
-        process.terminate()
+        if process.poll() is None:
+            process.terminate()
+
         process.wait(timeout=3)
 
     except Exception:
@@ -247,7 +252,11 @@ def stop_proxy(proxy):
         except Exception:
             pass
 
-    devnull.close()
+    try:
+        devnull.close()
+    except Exception:
+        pass
+
     folder.cleanup()
 
 
@@ -281,6 +290,7 @@ def request_latency(session, url):
 
 def test_one(uri):
     proxy = None
+    session = None
 
     try:
         proxy = launch_proxy(uri)
@@ -310,7 +320,7 @@ def test_one(uri):
             except Exception:
                 pass
 
-        # دو بار تکرار برای سنجش ثبات مقصد اول
+        # Two additional requests to measure consistency.
         for _ in range(2):
             try:
                 latencies.append(
@@ -323,8 +333,6 @@ def test_one(uri):
 
             except Exception:
                 pass
-
-        session.close()
 
         success_rate = successes / total
 
@@ -360,6 +368,9 @@ def test_one(uri):
         )
 
     finally:
+        if session is not None:
+            session.close()
+
         stop_proxy(proxy)
 
     return None
@@ -367,6 +378,7 @@ def test_one(uri):
 
 def measure_speed(uri):
     proxy = None
+    session = None
 
     try:
         proxy = launch_proxy(uri)
@@ -381,7 +393,7 @@ def measure_speed(uri):
         download_speed = None
         upload_speed = None
 
-        # Optional Cloudflare download test
+        # Optional Cloudflare download test.
         try:
             start = time.monotonic()
 
@@ -409,9 +421,11 @@ def measure_speed(uri):
                 )
 
         except Exception:
-            record_failure("CLOUDFLARE_DOWNLOAD_UNAVAILABLE")
+            record_failure(
+                "CLOUDFLARE_DOWNLOAD_UNAVAILABLE"
+            )
 
-        # Optional Cloudflare upload test
+        # Optional Cloudflare upload test.
         try:
             payload = os.urandom(512 * 1024)
 
@@ -438,9 +452,9 @@ def measure_speed(uri):
             response.close()
 
         except Exception:
-            record_failure("CLOUDFLARE_UPLOAD_UNAVAILABLE")
-
-        session.close()
+            record_failure(
+                "CLOUDFLARE_UPLOAD_UNAVAILABLE"
+            )
 
         return download_speed, upload_speed
 
@@ -449,6 +463,9 @@ def measure_speed(uri):
         return None, None
 
     finally:
+        if session is not None:
+            session.close()
+
         stop_proxy(proxy)
 
 
@@ -487,7 +504,7 @@ def select_candidates(nodes):
 
     selected = []
 
-    # Round-robin across country/name groups
+    # Round-robin across country/name groups.
     keys = sorted(groups)
 
     while len(selected) < MAX_CANDIDATES:
@@ -573,7 +590,7 @@ def write_json(data, filename):
 def encode_subscription(nodes, filename):
     content = "\n".join(nodes)
 
-    encoded = __import__("base64").b64encode(
+    encoded = base64.b64encode(
         content.encode("utf-8")
     ).decode("ascii")
 
