@@ -6,26 +6,42 @@ import socket
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Lock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import requests
 
 SING_BOX = os.environ.get("SING_BOX", "./sing-box")
-MAX_WORKERS = 20
+MAX_WORKERS = 12
+
 TEST_URLS = [
     "https://gemini.google.com/",
     "https://generativelanguage.googleapis.com/",
 ]
 
+FAILURE_COUNTS = Counter()
+FAILURE_LOCK = Lock()
+
+
+def record_failure(reason):
+    with FAILURE_LOCK:
+        FAILURE_COUNTS[reason] += 1
+
 
 def decode_b64(value):
     value += "=" * (-len(value) % 4)
-    for decoder in (base64.urlsafe_b64decode, base64.b64decode):
+
+    for decoder in (
+        base64.urlsafe_b64decode,
+        base64.b64decode,
+    ):
         try:
             return decoder(value).decode("utf-8")
         except Exception:
             pass
+
     raise ValueError("Invalid Base64")
 
 
@@ -33,7 +49,8 @@ def params_of(parsed):
     return {
         key: values[-1]
         for key, values in parse_qs(
-            parsed.query, keep_blank_values=True
+            parsed.query,
+            keep_blank_values=True,
         ).items()
     }
 
@@ -41,11 +58,13 @@ def params_of(parsed):
 def host_port(parsed):
     if not parsed.hostname or not parsed.port:
         raise ValueError("Missing host or port")
+
     return parsed.hostname, parsed.port
 
 
 def tls_config(params, default_enabled=False):
     security = params.get("security", "")
+
     enabled = security in ("tls", "reality") or (
         default_enabled and security != "none"
     )
@@ -75,8 +94,14 @@ def tls_config(params, default_enabled=False):
         }
 
     if security == "reality":
-        public_key = params.get("pbk") or params.get("publicKey")
-        short_id = params.get("sid") or params.get("shortId")
+        public_key = (
+            params.get("pbk")
+            or params.get("publicKey")
+        )
+        short_id = (
+            params.get("sid")
+            or params.get("shortId")
+        )
 
         if not public_key or short_id is None:
             raise ValueError("Missing Reality parameters")
@@ -101,8 +126,11 @@ def add_transport(outbound, params):
             "type": "ws",
             "path": params.get("path", "/"),
         }
+
         if params.get("host"):
-            transport["headers"] = {"Host": params["host"]}
+            transport["headers"] = {
+                "Host": params["host"]
+            }
 
     elif network == "grpc":
         transport = {
@@ -119,11 +147,16 @@ def add_transport(outbound, params):
             "type": "httpupgrade",
             "path": params.get("path", "/"),
         }
+
         if params.get("host"):
-            transport["headers"] = {"Host": params["host"]}
+            transport["headers"] = {
+                "Host": params["host"]
+            }
 
     else:
-        raise ValueError(f"Unsupported transport: {network}")
+        raise ValueError(
+            f"Unsupported transport: {network}"
+        )
 
     outbound["transport"] = transport
 
@@ -146,139 +179,12 @@ def parse_vless(parsed, params):
     if params.get("flow"):
         outbound["flow"] = params["flow"]
 
-    tls = tls_config(params, default_enabled=False)
+    tls = tls_config(params)
+
     if tls:
         outbound["tls"] = tls
 
     add_transport(outbound, params)
-    return outbound
-
-
-def parse_ss(uri):
-    raw = uri[len("ss://"):].split("#", 1)[0]
-    raw = raw.split("?", 1)[0]
-
-    if "@" in raw:
-        userinfo, server = raw.rsplit("@", 1)
-        if ":" not in userinfo:
-            userinfo = decode_b64(userinfo)
-    else:
-        decoded = decode_b64(raw)
-        userinfo, server = decoded.rsplit("@", 1)
-
-    method, password = userinfo.split(":", 1)
-    parsed_server = urlsplit("ss://" + server)
-    host, port = host_port(parsed_server)
-
-    return {
-        "type": "shadowsocks",
-        "tag": "proxy",
-        "server": host,
-        "server_port": port,
-        "method": unquote(method),
-        "password": unquote(password),
-    }
-
-
-def parse_trojan(parsed, params):
-    host, port = host_port(parsed)
-    password = unquote(parsed.username or "")
-
-    if not password:
-        raise ValueError("Missing Trojan password")
-
-    outbound = {
-        "type": "trojan",
-        "tag": "proxy",
-        "server": host,
-        "server_port": port,
-        "password": password,
-    }
-
-    tls = tls_config(params, default_enabled=True)
-    if tls:
-        outbound["tls"] = tls
-
-    add_transport(outbound, params)
-    return outbound
-
-
-def parse_hysteria2(parsed, params):
-    host, port = host_port(parsed)
-    password = unquote(
-        parsed.password or parsed.username or ""
-    )
-
-    if not password:
-        raise ValueError("Missing Hysteria2 password")
-
-    outbound = {
-        "type": "hysteria2",
-        "tag": "proxy",
-        "server": host,
-        "server_port": port,
-        "password": password,
-        "tls": {
-            "enabled": True,
-            "server_name": (
-                params.get("sni")
-                or params.get("servername")
-                or ""
-            ),
-            "insecure": params.get(
-                "insecure", "0"
-            ).lower() in ("1", "true"),
-        },
-    }
-
-    if params.get("alpn"):
-        outbound["tls"]["alpn"] = params["alpn"].split(",")
-
-    if params.get("obfs") and params.get("obfs-password"):
-        outbound["obfs"] = {
-            "type": params["obfs"],
-            "password": params["obfs-password"],
-        }
-
-    return outbound
-
-
-def parse_tuic(parsed, params):
-    host, port = host_port(parsed)
-    user_id = unquote(parsed.username or "")
-    password = unquote(parsed.password or "")
-
-    if not user_id or not password:
-        raise ValueError("Missing TUIC credentials")
-
-    outbound = {
-        "type": "tuic",
-        "tag": "proxy",
-        "server": host,
-        "server_port": port,
-        "uuid": user_id,
-        "password": password,
-        "congestion_control": params.get(
-            "congestion_control", "cubic"
-        ),
-        "udp_relay_mode": params.get(
-            "udp_relay_mode", "native"
-        ),
-        "tls": {
-            "enabled": True,
-            "server_name": (
-                params.get("sni")
-                or params.get("servername")
-                or ""
-            ),
-            "insecure": params.get(
-                "insecure", "0"
-            ).lower() in ("1", "true"),
-        },
-    }
-
-    if params.get("alpn"):
-        outbound["tls"]["alpn"] = params["alpn"].split(",")
 
     return outbound
 
@@ -286,25 +192,22 @@ def parse_tuic(parsed, params):
 def build_outbound(uri):
     uri = uri.strip()
 
-    if uri.startswith("ss://"):
-        return parse_ss(uri)
-
     parsed = urlsplit(uri)
     scheme = parsed.scheme.lower()
     params = params_of(parsed)
 
-    parsers = {
-        "vless": parse_vless,
-        "trojan": parse_trojan,
-        "hysteria2": parse_hysteria2,
-        "hy2": parse_hysteria2,
-        "tuic": parse_tuic,
-    }
+    if scheme != "vless":
+        raise ValueError(
+            f"Unsupported protocol: {scheme}"
+        )
 
-    if scheme not in parsers:
-        raise ValueError(f"Unsupported protocol: {scheme}")
+    if params.get("type", "").lower() != "ws":
+        raise ValueError("Not a WebSocket node")
 
-    return parsers[scheme](parsed, params)
+    if params.get("security", "").lower() != "tls":
+        raise ValueError("Not a TLS node")
+
+    return parse_vless(parsed, params)
 
 
 def free_port():
@@ -314,7 +217,7 @@ def free_port():
 
 
 def wait_for_proxy(port, process):
-    deadline = time.time() + 5
+    deadline = time.time() + 8
 
     while time.time() < deadline:
         if process.poll() is not None:
@@ -322,40 +225,77 @@ def wait_for_proxy(port, process):
 
         try:
             with socket.create_connection(
-                ("127.0.0.1", port), timeout=0.3
+                ("127.0.0.1", port),
+                timeout=0.3,
             ):
                 return True
+
         except OSError:
-            time.sleep(0.15)
+            time.sleep(0.2)
 
     return False
 
 
 def test_gemini(port):
     proxy = f"socks5h://127.0.0.1:{port}"
-    proxies = {"http": proxy, "https": proxy}
+    proxies = {
+        "http": proxy,
+        "https": proxy,
+    }
+
+    errors = []
 
     for url in TEST_URLS:
-        try:
-            response = requests.get(
-                url,
-                proxies=proxies,
-                headers={"User-Agent": "Mozilla/5.0"},
-                timeout=(8, 12),
-                allow_redirects=True,
-            )
+        success = False
 
-            if 200 <= response.status_code < 400:
-                return True
+        for attempt in range(2):
+            try:
+                response = requests.get(
+                    url,
+                    proxies=proxies,
+                    headers={
+                        "User-Agent": "Mozilla/5.0"
+                    },
+                    timeout=(15, 20),
+                    allow_redirects=True,
+                )
 
-            if (
-                "generativelanguage.googleapis.com" in url
-                and response.status_code == 404
-            ):
-                return True
+                status = response.status_code
 
-        except requests.RequestException:
-            pass
+                if 200 <= status < 400:
+                    success = True
+                    break
+
+                if (
+                    "generativelanguage.googleapis.com" in url
+                    and status == 404
+                ):
+                    success = True
+                    break
+
+                errors.append(f"HTTP_{status}")
+
+            except requests.ConnectTimeout:
+                errors.append("CONNECT_TIMEOUT")
+
+            except requests.ReadTimeout:
+                errors.append("READ_TIMEOUT")
+
+            except requests.ProxyError:
+                errors.append("PROXY_ERROR")
+
+            except requests.RequestException:
+                errors.append("REQUEST_ERROR")
+
+            if attempt == 0:
+                time.sleep(1)
+
+        if success:
+            return True
+
+    record_failure(
+        errors[-1] if errors else "GEMINI_UNREACHABLE"
+    )
 
     return False
 
@@ -369,7 +309,9 @@ def test_one(uri):
         port = free_port()
 
         config = {
-            "log": {"level": "error"},
+            "log": {
+                "level": "error"
+            },
             "inbounds": [{
                 "type": "socks",
                 "tag": "socks-in",
@@ -377,33 +319,58 @@ def test_one(uri):
                 "listen_port": port,
             }],
             "outbounds": [outbound],
-            "route": {"final": "proxy"},
+            "route": {
+                "final": "proxy"
+            },
         }
 
         with tempfile.TemporaryDirectory() as folder:
-            config_path = os.path.join(folder, "config.json")
+            config_path = os.path.join(
+                folder,
+                "config.json",
+            )
 
-            with open(config_path, "w", encoding="utf-8") as file:
+            with open(
+                config_path,
+                "w",
+                encoding="utf-8",
+            ) as file:
                 json.dump(config, file)
 
             check = subprocess.run(
-                [SING_BOX, "check", "-c", config_path],
+                [
+                    SING_BOX,
+                    "check",
+                    "-c",
+                    config_path,
+                ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=10,
             )
 
             if check.returncode != 0:
+                record_failure(
+                    "INVALID_SING_BOX_CONFIG"
+                )
                 return None
 
             with open(os.devnull, "w") as devnull:
                 process = subprocess.Popen(
-                    [SING_BOX, "run", "-c", config_path],
+                    [
+                        SING_BOX,
+                        "run",
+                        "-c",
+                        config_path,
+                    ],
                     stdout=devnull,
                     stderr=devnull,
                 )
 
                 if not wait_for_proxy(port, process):
+                    record_failure(
+                        "SING_BOX_START_FAILED"
+                    )
                     return None
 
                 if not test_gemini(port):
@@ -412,19 +379,28 @@ def test_one(uri):
         return {
             "uri": uri,
             "latency": round(
-                (time.perf_counter() - started) * 1000, 2
+                (time.perf_counter() - started) * 1000,
+                2,
             ),
             "status": "working",
         }
 
-    except Exception:
+    except subprocess.TimeoutExpired:
+        record_failure("SING_BOX_TIMEOUT")
+        return None
+
+    except Exception as exc:
+        record_failure(
+            f"EXCEPTION_{type(exc).__name__}"
+        )
         return None
 
     finally:
         if process is not None:
             try:
                 process.terminate()
-                process.wait(timeout=2)
+                process.wait(timeout=3)
+
             except Exception:
                 process.kill()
 
@@ -432,7 +408,10 @@ def test_one(uri):
 def probe_all(nodes):
     global SING_BOX
 
+    FAILURE_COUNTS.clear()
+
     binary = shutil.which(SING_BOX)
+
     if binary is None and os.path.isfile(SING_BOX):
         binary = os.path.abspath(SING_BOX)
 
@@ -445,8 +424,12 @@ def probe_all(nodes):
     results = []
 
     print(f"Testing {len(nodes)} nodes...")
+    print(f"Workers: {MAX_WORKERS}")
 
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+    with ThreadPoolExecutor(
+        max_workers=MAX_WORKERS
+    ) as executor:
+
         futures = [
             executor.submit(test_one, node)
             for node in nodes
@@ -456,10 +439,17 @@ def probe_all(nodes):
 
         for future in as_completed(futures):
             completed += 1
-            result = future.result()
 
-            if result:
-                results.append(result)
+            try:
+                result = future.result()
+
+                if result:
+                    results.append(result)
+
+            except Exception as exc:
+                record_failure(
+                    f"FUTURE_{type(exc).__name__}"
+                )
 
             if completed % 25 == 0:
                 print(
@@ -467,7 +457,18 @@ def probe_all(nodes):
                     f"Working: {len(results)}"
                 )
 
-    results.sort(key=lambda item: item["latency"])
+    results.sort(
+        key=lambda item: item["latency"]
+    )
 
-    print(f"Working nodes: {len(results)}")
+    print("\nFailure diagnostics:")
+
+    if FAILURE_COUNTS:
+        for reason, count in FAILURE_COUNTS.most_common():
+            print(f"{reason}: {count}")
+    else:
+        print("No failures recorded.")
+
+    print(f"\nWorking nodes: {len(results)}")
+
     return results
