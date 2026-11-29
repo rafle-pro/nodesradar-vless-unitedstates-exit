@@ -1,40 +1,58 @@
 
-name: Update VLESS WS TLS Subscriptions
+name: Update VLESS Subscriptions
 
 on:
   schedule:
     - cron: "17 4,10,16,22 * * *"
+
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: update-vless-ws-tls
+  group: update-vless-subscriptions
   cancel-in-progress: true
 
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 350
 
     env:
       PYTHONUNBUFFERED: "1"
       SING_BOX: ./sing-box
+
+      # 0 means unlimited candidates.
+      MAX_CANDIDATES: "0"
+
+      # TCP and tunnel testing concurrency.
       MAX_WORKERS: "8"
-      MAX_CANDIDATES: "600"
-      MAX_SPEED_TESTS: "50"
+
+      # Connection test settings.
+      TCP_TIMEOUT: "4"
+      CONNECT_TIMEOUT: "8"
+      READ_TIMEOUT: "10"
+      STARTUP_TIMEOUT: "12"
+
+      # Real tunnel reliability requirements.
+      TEST_ROUNDS: "2"
+      MIN_SUCCESS_RATE: "0.75"
+      MIN_SUCCESS_REQUESTS: "3"
 
     steps:
+
       # ------------------------------------------------------
       # 1. Checkout repository
       # ------------------------------------------------------
+
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
       # ------------------------------------------------------
       # 2. Setup Python
       # ------------------------------------------------------
+
       - name: Setup Python
         uses: actions/setup-python@v7.1.0
         with:
@@ -45,17 +63,22 @@ jobs:
       # ------------------------------------------------------
       # 3. Install dependencies
       # ------------------------------------------------------
+
       - name: Install Python requirements
+        shell: bash
         run: |
           set -euo pipefail
 
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install "requests[socks]"
+
+          python -m pip install -r requirements.txt
+
+          python -c "import requests; print('Requests installed:', requests.__version__)"
 
       # ------------------------------------------------------
       # 4. Download latest stable sing-box
       # ------------------------------------------------------
+
       - name: Download sing-box
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,7 +105,7 @@ jobs:
             | head -n 1)
 
           if [ -z "$ARCHIVE" ]; then
-            echo "ERROR: sing-box archive not found"
+            echo "ERROR: sing-box archive not found."
             exit 1
           fi
 
@@ -97,7 +120,7 @@ jobs:
             | head -n 1)
 
           if [ -z "$BIN" ]; then
-            echo "ERROR: sing-box executable not found"
+            echo "ERROR: sing-box executable not found."
             exit 1
           fi
 
@@ -108,148 +131,266 @@ jobs:
           ./sing-box version
 
       # ------------------------------------------------------
-      # 5. Validate Python source
+      # 5. Validate source files
       # ------------------------------------------------------
+
       - name: Validate Python files
+        shell: bash
         run: |
           set -euo pipefail
 
-          python -m py_compile filter.py probe.py
+          python -m py_compile \
+            filter.py \
+            probe.py
 
           echo "Python syntax validation passed."
 
       # ------------------------------------------------------
-      # 6. Generate candidate list
+      # 6. Generate VLESS candidates
       # ------------------------------------------------------
-      - name: Generate candidate lists
-        timeout-minutes: 5
+
+      - name: Generate VLESS candidates
+        timeout-minutes: 15
+        shell: bash
         run: |
           set -euo pipefail
 
-          echo "Maximum candidates: $MAX_CANDIDATES"
+          echo "Maximum candidates: unlimited"
 
           python -u filter.py
 
           if [ ! -s candidates.json ]; then
-            echo "ERROR: candidates.json is missing or empty"
+            echo "ERROR: candidates.json is missing or empty."
             exit 1
           fi
+
+          python - <<'PY'
+          import json
+
+          with open("candidates.json", encoding="utf-8") as f:
+              nodes = json.load(f)
+
+          if not isinstance(nodes, list) or not nodes:
+              raise SystemExit("No candidates generated.")
+
+          print("Candidate count:", len(nodes))
+
+          countries = {}
+
+          for node in nodes:
+              country = node.get("country", "UNKNOWN")
+              countries[country] = countries.get(country, 0) + 1
+
+          for country, count in sorted(countries.items()):
+              print(f"{country}: {count}")
+          PY
 
           echo "Candidate generation completed."
 
       # ------------------------------------------------------
-      # 7. Test tunnels and generate subscriptions
+      # 7. TCP screening + all positive tunnel tests
       # ------------------------------------------------------
-      - name: Test VLESS nodes and generate subscriptions
-        timeout-minutes: 38
+
+      - name: Test all TCP-positive VLESS nodes
+        timeout-minutes: 335
+        shell: bash
         run: |
           set -euo pipefail
+
+          echo "Starting TCP screening and real tunnel tests."
+
+          echo "All TCP-positive nodes will enter tunnel testing."
 
           python -u probe.py
 
+          echo "Probe completed."
+
       # ------------------------------------------------------
-      # 8. Validate generated subscriptions
+      # 8. Validate generated outputs
       # ------------------------------------------------------
-      - name: Validate subscription outputs
+
+      - name: Validate subscriptions and report
+        shell: bash
         run: |
           set -euo pipefail
 
-          test -s vless-ws-tls.txt
-          test -s vless-ws-tls-all.txt
+          test -f vless-sub.txt
+          test -f vless-fallback.txt
           test -s report.json
 
           python - <<'PY'
-          import base64
           import json
 
-          files = {
-              "vless-ws-tls.txt": 1,
-              "vless-ws-tls-all.txt": 20,
-          }
+          output_files = [
+              "vless-sub.txt",
+              "vless-fallback.txt",
+          ]
 
-          for filename, minimum in files.items():
-              with open(filename, "r", encoding="utf-8") as f:
-                  content = f.read().strip()
+          output_nodes = {}
 
-              decoded = base64.b64decode(
-                  content,
-                  validate=True
-              ).decode("utf-8")
+          for filename in output_files:
+              with open(filename, encoding="utf-8") as f:
+                  lines = [
+                      line.strip()
+                      for line in f
+                      if line.strip()
+                  ]
 
-              nodes = [
-                  line.strip()
-                  for line in decoded.splitlines()
-                  if line.strip().startswith("vless://")
+              invalid = [
+                  line
+                  for line in lines
+                  if not line.startswith("vless://")
               ]
 
-              if len(nodes) < minimum:
+              if invalid:
                   raise SystemExit(
-                      f"ERROR: {filename} contains only "
-                      f"{len(nodes)} nodes; minimum is {minimum}"
+                      f"Invalid entries found in {filename}"
                   )
 
-              if filename == "vless-ws-tls-all.txt" and len(nodes) != 20:
+              if len(lines) != len(set(lines)):
                   raise SystemExit(
-                      f"ERROR: Global subscription must contain "
-                      f"exactly 20 nodes, found {len(nodes)}"
+                      f"Duplicate entries found in {filename}"
                   )
 
-              print(f"{filename}: {len(nodes)} valid nodes")
+              output_nodes[filename] = set(lines)
 
-          with open("report.json", "r", encoding="utf-8") as f:
+              print(f"{filename}: {len(lines)} nodes")
+
+          primary = output_nodes["vless-sub.txt"]
+          fallback = output_nodes["vless-fallback.txt"]
+
+          if primary.intersection(fallback):
+              raise SystemExit(
+                  "A node exists in both primary and fallback."
+              )
+
+          with open("report.json", encoding="utf-8") as f:
               report = json.load(f)
 
           if report.get("status") != "success":
               raise SystemExit(
-                  "ERROR: report.json status is not success"
+                  "Report status is not success."
               )
 
-          if report.get("global_selected") != 20:
+          summary = report.get("summary", {})
+
+          required_fields = [
+              "total_candidates",
+              "tcp_passed",
+              "tcp_failed",
+              "tunnel_tested",
+              "tunnel_passed",
+              "primary_count",
+              "fallback_count",
+              "not_tunnel_tested",
+          ]
+
+          for field in required_fields:
+              if field not in summary:
+                  raise SystemExit(
+                      f"Missing report field: {field}"
+                  )
+
+          if summary["primary_count"] != len(primary):
               raise SystemExit(
-                  "ERROR: report does not confirm exactly 20 global nodes"
+                  "Primary count does not match report."
+              )
+
+          if summary["fallback_count"] != len(fallback):
+              raise SystemExit(
+                  "Fallback count does not match report."
+              )
+
+          if summary["not_tunnel_tested"] != 0:
+              raise SystemExit(
+                  "Some TCP-positive nodes were not tunnel-tested."
+              )
+
+          if summary["tunnel_tested"] != summary["tcp_passed"]:
+              raise SystemExit(
+                  "Not all TCP-positive nodes were tunnel-tested."
+              )
+
+          if (
+              summary["primary_count"]
+              + summary["fallback_count"]
+              != summary["total_candidates"]
+          ):
+              raise SystemExit(
+                  "Output node totals do not match candidate count."
               )
 
           print("Report validation passed.")
+          print("All TCP-positive nodes were tested.")
+          print("Subscription validation completed.")
           PY
 
       # ------------------------------------------------------
       # 9. Upload diagnostic report
       # ------------------------------------------------------
-      - name: Upload test report
+
+      - name: Upload diagnostic report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vless-test-report
-          path: report.json
+          path: |
+            report.json
+            candidates.json
           if-no-files-found: warn
           retention-days: 14
 
       # ------------------------------------------------------
-      # 10. Commit successful outputs
+      # 10. Remove old project outputs
       # ------------------------------------------------------
-      - name: Commit subscriptions and report
+
+      - name: Remove obsolete WS TLS outputs
         if: success()
+        shell: bash
         run: |
           set -euo pipefail
+
+          rm -f \
+            vless-ws-tls.txt \
+            vless-ws-tls-all.txt \
+            vless-us.txt \
+            vless-ws-tls.txt.new \
+            vless-ws-tls-all.txt.new
 
           rm -f \
             candidates.json \
             candidates.json.new \
             report.json.new \
-            vless-ws-tls.txt.new \
-            vless-ws-tls-all.txt.new
+            vless-sub.txt.new \
+            vless-fallback.txt.new
+
+      # ------------------------------------------------------
+      # 11. Commit new subscriptions and report
+      # ------------------------------------------------------
+
+      - name: Commit subscriptions and report
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
 
           git config user.name "github-actions[bot]"
+
           git config user.email \
             "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add \
-            vless-ws-tls.txt \
-            vless-ws-tls-all.txt \
+            vless-sub.txt \
+            vless-fallback.txt \
             report.json
 
+          git add -u -- \
+            vless-ws-tls.txt \
+            vless-ws-tls-all.txt \
+            vless-us.txt
+
           if ! git diff --cached --quiet; then
-            git commit -m "Update VLESS WS TLS subscriptions"
+            git commit -m "Update VLESS subscriptions"
             git push
           else
             echo "No changes detected."
