@@ -4,11 +4,10 @@ import re
 import json
 import base64
 import hashlib
-import random
 import requests
 
 from urllib.parse import urlsplit, unquote, parse_qs
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 
 # ============================================================
@@ -16,27 +15,17 @@ from collections import Counter, defaultdict
 # ============================================================
 
 SOURCE_URL = "https://radarhub.top/protocols/vless.txt"
-
 OUTPUT_FILE = "candidates.json"
 
 REQUEST_TIMEOUT = 45
 RETRIES = 3
 
-# 0 = بدون محدودیت
 MAX_CANDIDATES = int(os.environ.get("MAX_CANDIDATES", "6000"))
 
-ALLOWED_COUNTRIES = {
-    "US": "United States",
-    "NL": "Netherlands",
-    "FR": "France",
-}
-
+ALLOWED_COUNTRIES = {"US", "NL", "FR"}
 COUNTRY_ORDER = ["US", "NL", "FR"]
 
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
-)
+USER_AGENT = "Mozilla/5.0 (compatible; VLESS-Filter/1.0)"
 
 
 # ============================================================
@@ -46,34 +35,27 @@ USER_AGENT = (
 COUNTRY_PATTERNS = {
     "US": [
         r"🇺🇸",
-        r"\bunited[\s_-]*states\b",
-        r"\bunited[\s_-]*states[\s_-]*of[\s_-]*america\b",
-        r"\bu[\s_-]*s[\s_-]*a\b",
-        r"\busa\b",
-        r"\bu\.s\.a\.\b",
-        r"\bu\.s\.\b",
-        r"\bus\b",
-        r"\bamerica\b",
+        r"\bUSA\b",
+        r"\bUS\b",
+        r"\bUnited[\s_-]*States\b",
+        r"\bAmerica\b",
         r"美国",
         r"美國",
     ],
-
     "NL": [
         r"🇳🇱",
-        r"\bnetherlands\b",
-        r"\bthe[\s_-]*netherlands\b",
-        r"\bholland\b",
-        r"\bnederland\b",
-        r"\bnl\b",
+        r"\bNetherlands\b",
+        r"\bNederland\b",
+        r"\bHolland\b",
+        r"\bNL\b",
         r"荷兰",
         r"荷蘭",
     ],
-
     "FR": [
         r"🇫🇷",
-        r"\bfrance\b",
-        r"\bfrench\b",
-        r"\bfr\b",
+        r"\bFrance\b",
+        r"\bFrench\b",
+        r"\bFR\b",
         r"法国",
         r"法國",
     ],
@@ -88,30 +70,27 @@ COMPILED_COUNTRY_PATTERNS = {
 }
 
 
-def detect_country(remark):
+def detect_country(uri):
     """
-    Detect country from the VLESS remark.
-
-    Nodes with unknown or ambiguous country labels
-    are intentionally excluded.
+    Country detection is based on the VLESS remark.
+    Ambiguous or unknown countries are rejected.
     """
 
-    if not remark:
+    try:
+        remark = unquote(urlsplit(uri).fragment)
+    except Exception:
         return None
 
-    text = unquote(str(remark))
-    matches = set()
+    matches = []
 
     for country, patterns in COMPILED_COUNTRY_PATTERNS.items():
-        for pattern in patterns:
-            if pattern.search(text):
-                matches.add(country)
-                break
+        if any(pattern.search(remark) for pattern in patterns):
+            matches.append(country)
 
     if len(matches) != 1:
         return None
 
-    country = next(iter(matches))
+    country = matches[0]
 
     if country not in ALLOWED_COUNTRIES:
         return None
@@ -120,187 +99,65 @@ def detect_country(remark):
 
 
 # ============================================================
-# SUBSCRIPTION DECODING
+# URI VALIDATION
 # ============================================================
 
-def decode_base64_content(content):
-    content = content.strip()
-
-    if not content:
-        return ""
-
-    content = re.sub(r"\s+", "", content)
-
-    # Support URL-safe Base64.
-    content = content.replace("-", "+").replace("_", "/")
-
-    content += "=" * ((4 - len(content) % 4) % 4)
-
-    try:
-        decoded = base64.b64decode(
-            content,
-            validate=False
-        )
-
-        return decoded.decode(
-            "utf-8",
-            errors="replace"
-        )
-
-    except Exception:
-        return ""
+UUID_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-"
+    r"[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{12}$"
+)
 
 
-def decode_subscription(content):
+def validate_vless_uri(uri):
     """
-    Supports:
-    - Plain text subscriptions
-    - Base64 subscriptions
-    - URL-safe Base64 subscriptions
+    Validate basic VLESS URI structure without modifying it.
     """
 
-    if not content:
-        return ""
-
-    content = content.lstrip("\ufeff").strip()
-
-    if "vless://" in content.lower():
-        return content
-
-    decoded = decode_base64_content(content)
-
-    if "vless://" in decoded.lower():
-        return decoded
-
-    return content
-
-
-# ============================================================
-# VLESS URI PARSER
-# ============================================================
-
-def parse_node(uri):
-    """
-    Parse a VLESS URI without restricting transport
-    or security types.
-
-    Supported URI schemes:
-    - VLESS TCP
-    - VLESS WS
-    - VLESS gRPC
-    - VLESS HTTPUpgrade
-    - VLESS XHTTP
-    - VLESS Reality
-    - VLESS TLS
-    - Other valid VLESS transports
-    """
-
-    if not uri:
-        return None
+    if not isinstance(uri, str):
+        return False
 
     uri = uri.strip()
 
     if not uri.lower().startswith("vless://"):
-        return None
+        return False
 
     try:
         parsed = urlsplit(uri)
 
         if parsed.scheme.lower() != "vless":
-            return None
+            return False
 
         if not parsed.hostname:
-            return None
+            return False
 
-        host = parsed.hostname.strip().lower()
+        if not parsed.port:
+            return False
 
-        if not host:
-            return None
+        uuid = parsed.username
 
-        port = parsed.port
+        if not uuid or not UUID_PATTERN.match(uuid):
+            return False
 
-        if port is None or not (1 <= port <= 65535):
-            return None
-
-        username = unquote(parsed.username or "")
-
-        if not username:
-            return None
-
-        # VLESS user ID should be a valid UUID.
-        uuid_pattern = re.compile(
-            r"^[0-9a-fA-F]{8}-"
-            r"[0-9a-fA-F]{4}-"
-            r"[0-9a-fA-F]{4}-"
-            r"[0-9a-fA-F]{4}-"
-            r"[0-9a-fA-F]{12}$"
-        )
-
-        if not uuid_pattern.match(username):
-            return None
-
-        remark = unquote(parsed.fragment or "").strip()
-
-        if not remark:
-            return None
-
-        country = detect_country(remark)
-
-        if country is None:
-            return None
-
-        query = parse_qs(
-            parsed.query,
-            keep_blank_values=True
-        )
-
-        params = {
-            key: values[0] if values else ""
-            for key, values in query.items()
-        }
-
-        transport = (
-            params.get("type")
-            or params.get("network")
-            or "tcp"
-        ).lower()
-
-        security = (
-            params.get("security")
-            or "none"
-        ).lower()
-
-        # Keep the original URI intact.
-        # This is important for client compatibility.
-        return {
-            "uri": uri,
-            "name": remark,
-            "country": country,
-            "country_name": ALLOWED_COUNTRIES[country],
-            "host": host,
-            "port": port,
-            "uuid": username,
-            "transport": transport,
-            "security": security,
-            "params": params,
-        }
+        return True
 
     except Exception:
-        return None
+        return False
 
 
 # ============================================================
-# DOWNLOAD SOURCE
+# SOURCE DOWNLOAD
 # ============================================================
 
 def download_source():
+    last_error = None
+
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "text/plain,*/*",
-        "Cache-Control": "no-cache",
     }
-
-    last_error = None
 
     for attempt in range(1, RETRIES + 1):
         try:
@@ -317,147 +174,177 @@ def download_source():
 
             response.raise_for_status()
 
-            content = response.text
+            content = response.text.strip()
 
-            if not content.strip():
-                raise RuntimeError(
-                    "Source returned an empty response."
-                )
-
-            decoded = decode_subscription(content)
-
-            if "vless://" not in decoded.lower():
-                raise RuntimeError(
-                    "No VLESS links found in source."
-                )
+            if not content:
+                raise ValueError("Source returned empty content")
 
             print(
                 f"[DOWNLOAD] Received "
-                f"{len(decoded):,} characters."
+                f"{len(content)} characters"
             )
 
-            return decoded
+            return content
 
-        except Exception as exc:
-            last_error = exc
+        except Exception as error:
+            last_error = error
 
             print(
-                f"[DOWNLOAD] Failed: {exc}"
+                f"[DOWNLOAD ERROR] {error}"
             )
 
     raise RuntimeError(
-        f"Unable to download source after "
-        f"{RETRIES} attempts: {last_error}"
+        f"Unable to download source: {last_error}"
     )
 
 
 # ============================================================
-# EXTRACT VLESS LINKS
+# BASE64 DECODING
 # ============================================================
 
-def extract_vless_lines(content):
-    nodes = []
+def decode_base64_if_needed(content):
+    content = content.strip()
 
-    for line in content.splitlines():
-        line = line.strip()
+    if "vless://" in content.lower():
+        return content
 
-        if not line:
+    candidates = [
+        content,
+        content.replace("-", "+").replace("_", "/"),
+    ]
+
+    for candidate in candidates:
+        try:
+            padding = "=" * (
+                (-len(candidate)) % 4
+            )
+
+            decoded = base64.b64decode(
+                candidate + padding,
+                validate=False,
+            ).decode("utf-8", errors="ignore")
+
+            if "vless://" in decoded.lower():
+                return decoded
+
+        except Exception:
             continue
 
-        # A subscription may contain multiple links
-        # on a line separated by whitespace.
-        for item in re.split(r"\s+", line):
-            if item.lower().startswith("vless://"):
-                nodes.append(item)
+    return content
 
-    return nodes
+
+# ============================================================
+# URI EXTRACTION
+# ============================================================
+
+def extract_vless_uris(content):
+    content = decode_base64_if_needed(content)
+
+    pattern = re.compile(
+        r"vless://[^\s\"'<>]+",
+        re.IGNORECASE,
+    )
+
+    found = pattern.findall(content)
+
+    cleaned = []
+
+    for uri in found:
+        uri = uri.strip()
+
+        uri = uri.rstrip(
+            ")]},;"
+        )
+
+        if validate_vless_uri(uri):
+            cleaned.append(uri)
+
+    return cleaned
 
 
 # ============================================================
 # DEDUPLICATION
 # ============================================================
 
-def deduplicate_nodes(nodes):
-    """
-    Remove exact duplicate VLESS URIs.
-
-    Different configurations on the same server
-    are preserved because their transport/security
-    parameters may differ.
-    """
-
+def deduplicate_uris(uris):
     seen = set()
-    unique = []
+    result = []
 
-    for node in nodes:
-        uri = node["uri"]
+    for uri in uris:
+        key = hashlib.sha256(
+            uri.encode("utf-8")
+        ).hexdigest()
 
-        if uri in seen:
+        if key in seen:
             continue
 
-        seen.add(uri)
-        unique.append(node)
+        seen.add(key)
+        result.append(uri)
 
-    return unique
+    return result
 
 
 # ============================================================
-# FAIR CANDIDATE SELECTION
+# COUNTRY GROUPING
 # ============================================================
 
-def select_candidates(nodes):
+def group_by_country(uris):
+    groups = defaultdict(list)
+
+    for uri in uris:
+        country = detect_country(uri)
+
+        if country is None:
+            continue
+
+        groups[country].append(uri)
+
+    return groups
+
+
+# ============================================================
+# BALANCED SELECTION
+# ============================================================
+
+def balanced_selection(groups, maximum):
     """
-    Select candidates across the three allowed countries.
+    Round-robin selection:
+    US -> NL -> FR -> US -> NL -> FR ...
 
-    Selection is balanced between countries when possible.
-    A deterministic hash-based ordering prevents the same
-    early entries from always dominating the selection.
+    This avoids allowing one country to dominate
+    the candidate list.
     """
 
-    if MAX_CANDIDATES < 0:
-        raise ValueError(
-            "MAX_CANDIDATES cannot be negative."
-        )
-
-    if MAX_CANDIDATES == 0:
-        return nodes
-
-    grouped = defaultdict(list)
-
-    for node in nodes:
-        grouped[node["country"]].append(node)
-
-    # Stable pseudo-random ordering.
-    for country in COUNTRY_ORDER:
-        grouped[country].sort(
-            key=lambda node: hashlib.sha256(
-                node["uri"].encode("utf-8")
-            ).hexdigest()
-        )
+    if maximum <= 0:
+        return []
 
     selected = []
 
-    indexes = {
+    positions = {
         country: 0
         for country in COUNTRY_ORDER
     }
 
-    while len(selected) < MAX_CANDIDATES:
+    while len(selected) < maximum:
+
         added_in_round = False
 
         for country in COUNTRY_ORDER:
-            index = indexes[country]
-            country_nodes = grouped[country]
 
-            if index >= len(country_nodes):
+            position = positions[country]
+            country_nodes = groups.get(country, [])
+
+            if position >= len(country_nodes):
                 continue
 
-            selected.append(country_nodes[index])
+            selected.append(
+                country_nodes[position]
+            )
 
-            indexes[country] += 1
+            positions[country] += 1
             added_in_round = True
 
-            if len(selected) >= MAX_CANDIDATES:
+            if len(selected) >= maximum:
                 break
 
         if not added_in_round:
@@ -467,19 +354,72 @@ def select_candidates(nodes):
 
 
 # ============================================================
-# SAVE OUTPUT
+# MAIN
 # ============================================================
 
-def save_candidates(nodes):
+def main():
+
+    print("=" * 60)
+    print("VLESS FILTER")
+    print("=" * 60)
+
+    print(
+        f"[CONFIG] Maximum candidates: "
+        f"{MAX_CANDIDATES}"
+    )
+
+    print(
+        f"[CONFIG] Allowed countries: "
+        f"{', '.join(COUNTRY_ORDER)}"
+    )
+
+    # Download
+    content = download_source()
+
+    # Extract
+    extracted = extract_vless_uris(content)
+
+    print(
+        f"[EXTRACT] Valid VLESS URIs: "
+        f"{len(extracted)}"
+    )
+
+    # Deduplicate
+    unique_uris = deduplicate_uris(extracted)
+
+    print(
+        f"[DEDUP] Unique URIs: "
+        f"{len(unique_uris)}"
+    )
+
+    # Country grouping
+    groups = group_by_country(unique_uris)
+
+    print("\n[COUNTRY COUNTS]")
+
+    for country in COUNTRY_ORDER:
+        print(
+            f"{country}: "
+            f"{len(groups.get(country, []))}"
+        )
+
+    # Balanced selection
+    selected = balanced_selection(
+        groups,
+        MAX_CANDIDATES,
+    )
+
+    # Save as list of URI strings.
+    # This matches the previous probe.py input format.
     temporary_file = OUTPUT_FILE + ".new"
 
     with open(
         temporary_file,
         "w",
-        encoding="utf-8"
+        encoding="utf-8",
     ) as file:
         json.dump(
-            nodes,
+            selected,
             file,
             ensure_ascii=False,
             indent=2,
@@ -487,154 +427,44 @@ def save_candidates(nodes):
 
     os.replace(
         temporary_file,
-        OUTPUT_FILE
+        OUTPUT_FILE,
     )
 
+    # Final statistics
+    selected_groups = group_by_country(selected)
 
-# ============================================================
-# MAIN
-# ============================================================
-
-def main():
-    print("=" * 65)
-    print("VLESS CANDIDATE GENERATOR")
-    print("=" * 65)
-
-    print(f"Source: {SOURCE_URL}")
-    print(f"Allowed countries: {', '.join(COUNTRY_ORDER)}")
-    print(f"Maximum candidates: {MAX_CANDIDATES or 'Unlimited'}")
-
-    # 1. Download source.
-    content = download_source()
-
-    # 2. Extract links.
-    raw_links = extract_vless_lines(content)
-
-    print(
-        f"\n[EXTRACT] Raw VLESS links: "
-        f"{len(raw_links):,}"
-    )
-
-    if not raw_links:
-        raise RuntimeError(
-            "No VLESS links extracted."
-        )
-
-    # 3. Parse and filter.
-    parsed_nodes = []
-
-    rejected_invalid = 0
-    rejected_country = 0
-
-    for index, uri in enumerate(raw_links, start=1):
-        node = parse_node(uri)
-
-        if node is None:
-            # Distinguish invalid links from unsupported
-            # or unknown country labels for diagnostics.
-            try:
-                parsed = urlsplit(uri)
-                remark = unquote(parsed.fragment or "")
-
-                if (
-                    parsed.scheme.lower() == "vless"
-                    and parsed.hostname
-                    and parsed.port
-                    and parsed.username
-                ):
-                    rejected_country += 1
-                else:
-                    rejected_invalid += 1
-
-            except Exception:
-                rejected_invalid += 1
-
-            continue
-
-        parsed_nodes.append(node)
-
-        if index % 2000 == 0:
-            print(
-                f"[PARSE] Processed "
-                f"{index:,}/{len(raw_links):,}"
-            )
-
-    print(
-        f"\n[PARSE] Valid allowed-country nodes: "
-        f"{len(parsed_nodes):,}"
-    )
-
-    print(
-        f"[PARSE] Rejected invalid nodes: "
-        f"{rejected_invalid:,}"
-    )
-
-    print(
-        f"[PARSE] Rejected unknown/ambiguous country: "
-        f"{rejected_country:,}"
-    )
-
-    if not parsed_nodes:
-        raise RuntimeError(
-            "No valid VLESS nodes found for "
-            "US, Netherlands or France."
-        )
-
-    # 4. Deduplicate.
-    unique_nodes = deduplicate_nodes(parsed_nodes)
-
-    print(
-        f"[DEDUP] Unique nodes: "
-        f"{len(unique_nodes):,}"
-    )
-
-    # 5. Country statistics before selection.
-    country_counts = Counter(
-        node["country"]
-        for node in unique_nodes
-    )
-
-    print("\n[COUNTRIES] Available nodes:")
+    print("\n[SELECTED COUNTS]")
 
     for country in COUNTRY_ORDER:
         print(
-            f"  {country} "
-            f"({ALLOWED_COUNTRIES[country]}): "
-            f"{country_counts.get(country, 0):,}"
+            f"{country}: "
+            f"{len(selected_groups.get(country, []))}"
         )
 
-    # 6. Balanced selection.
-    candidates = select_candidates(unique_nodes)
+    print("\n[RESULT]")
 
-    if not candidates:
-        raise RuntimeError(
-            "Candidate selection returned no nodes."
-        )
-
-    # 7. Save JSON for probe.py.
-    save_candidates(candidates)
-
-    selected_counts = Counter(
-        node["country"]
-        for node in candidates
+    print(
+        f"Extracted: {len(extracted)}"
     )
 
-    print("\n[SELECTION] Selected candidates:")
+    print(
+        f"Unique: {len(unique_uris)}"
+    )
 
-    for country in COUNTRY_ORDER:
-        print(
-            f"  {country}: "
-            f"{selected_counts.get(country, 0):,}"
+    print(
+        f"Selected: {len(selected)}"
+    )
+
+    print(
+        f"Output: {OUTPUT_FILE}"
+    )
+
+    if not selected:
+        raise RuntimeError(
+            "No valid candidates found for US, NL or FR"
         )
 
-    print("\n" + "=" * 65)
-    print("CANDIDATE GENERATION COMPLETED")
-    print("=" * 65)
-
-    print(f"Raw links: {len(raw_links):,}")
-    print(f"Valid unique nodes: {len(unique_nodes):,}")
-    print(f"Selected candidates: {len(candidates):,}")
-    print(f"Output file: {OUTPUT_FILE}")
+    print("\n[OK] Candidate generation completed.")
 
 
 if __name__ == "__main__":
