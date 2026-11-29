@@ -1,4 +1,3 @@
-
 name: Update VLESS Subscriptions
 
 on:
@@ -23,258 +22,203 @@ jobs:
       PYTHONUNBUFFERED: "1"
       SING_BOX: ./sing-box
 
-      # 0 means unlimited candidates.
+      # 0 = No candidate limit
       MAX_CANDIDATES: "0"
 
-      # TCP and tunnel testing concurrency.
       MAX_WORKERS: "8"
 
-      # Connection test settings.
       TCP_TIMEOUT: "4"
       CONNECT_TIMEOUT: "8"
       READ_TIMEOUT: "10"
       STARTUP_TIMEOUT: "12"
 
-      # Real tunnel reliability requirements.
       TEST_ROUNDS: "2"
       MIN_SUCCESS_RATE: "0.75"
       MIN_SUCCESS_REQUESTS: "3"
 
     steps:
-
-      # ------------------------------------------------------
-      # 1. Checkout repository
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # CHECKOUT
+      # --------------------------------------------------
 
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
-      # ------------------------------------------------------
-      # 2. Setup Python
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # PYTHON
+      # --------------------------------------------------
 
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
 
-      # ------------------------------------------------------
-      # 3. Install dependencies
-      # ------------------------------------------------------
-
-      - name: Install Python requirements
-        shell: bash
+      - name: Install dependencies
         run: |
-          set -euo pipefail
-
           python -m pip install --upgrade pip
-
           python -m pip install -r requirements.txt
 
-          python -c "import requests; print('Requests installed:', requests.__version__)"
+          python -c "import requests; print('Requests:', requests.__version__)"
 
-      # ------------------------------------------------------
-      # 4. Download latest stable sing-box
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # DOWNLOAD SING-BOX
+      # --------------------------------------------------
 
-      - name: Download sing-box
+      - name: Download latest stable sing-box
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           set -euo pipefail
 
-          DOWNLOAD_DIR="$RUNNER_TEMP/singbox-download"
-          EXTRACT_DIR="$RUNNER_TEMP/singbox-extract"
-
-          mkdir -p "$DOWNLOAD_DIR" "$EXTRACT_DIR"
-
-          echo "Downloading latest stable sing-box..."
+          mkdir -p "$RUNNER_TEMP/sing-box"
 
           gh release download \
             --repo SagerNet/sing-box \
             --pattern '*linux-amd64.tar.gz' \
-            --dir "$DOWNLOAD_DIR"
+            --dir "$RUNNER_TEMP/sing-box"
 
-          ARCHIVE=$(find "$DOWNLOAD_DIR" \
-            -maxdepth 1 \
-            -type f \
-            -name '*linux-amd64.tar.gz' \
-            | head -n 1)
+          ARCHIVE="$(find "$RUNNER_TEMP/sing-box" -maxdepth 1 -type f -name '*.tar.gz' | head -n 1)"
 
           if [ -z "$ARCHIVE" ]; then
-            echo "ERROR: sing-box archive not found."
+            echo "ERROR: sing-box archive not found"
             exit 1
           fi
 
-          echo "Archive: $ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/sing-box/extracted"
 
-          tar -xzf "$ARCHIVE" -C "$EXTRACT_DIR"
+          tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/sing-box/extracted"
 
-          BIN=$(find "$EXTRACT_DIR" \
-            -type f \
-            -name sing-box \
-            -perm -111 \
-            | head -n 1)
+          BINARY="$(find "$RUNNER_TEMP/sing-box/extracted" -type f -name sing-box | head -n 1)"
 
-          if [ -z "$BIN" ]; then
-            echo "ERROR: sing-box executable not found."
+          if [ -z "$BINARY" ]; then
+            echo "ERROR: sing-box executable not found"
             exit 1
           fi
 
-          cp "$BIN" ./sing-box
-          chmod +x ./sing-box
+          install -m 755 "$BINARY" ./sing-box
 
-          echo "Installed sing-box:"
           ./sing-box version
 
-      # ------------------------------------------------------
-      # 5. Validate source files
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # SYNTAX CHECK
+      # --------------------------------------------------
 
       - name: Validate Python files
-        shell: bash
         run: |
           set -euo pipefail
 
-          python -m py_compile \
-            filter.py \
-            probe.py
+          python -m py_compile filter.py probe.py
 
           echo "Python syntax validation passed."
 
-      # ------------------------------------------------------
-      # 6. Generate VLESS candidates
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # FILTER
+      # --------------------------------------------------
 
-      - name: Generate VLESS candidates
-        timeout-minutes: 15
-        shell: bash
+      - name: Run candidate filter
         run: |
           set -euo pipefail
 
-          echo "Maximum candidates: unlimited"
-
-          python -u filter.py
+          python filter.py
 
           if [ ! -s candidates.json ]; then
-            echo "ERROR: candidates.json is missing or empty."
+            echo "ERROR: candidates.json is missing or empty"
             exit 1
           fi
 
           python - <<'PY'
           import json
+          from collections import Counter
 
-          with open("candidates.json", encoding="utf-8") as f:
-              nodes = json.load(f)
+          with open("candidates.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
 
-          if not isinstance(nodes, list) or not nodes:
-              raise SystemExit("No candidates generated.")
+          if not isinstance(data, list):
+              raise SystemExit("ERROR: candidates.json must be a JSON list")
 
-          print("Candidate count:", len(nodes))
+          if not data:
+              raise SystemExit("ERROR: No candidates found")
 
-          countries = {}
+          invalid = [
+              item for item in data
+              if not isinstance(item, dict)
+              or not isinstance(item.get("uri"), str)
+              or not item["uri"].startswith("vless://")
+          ]
 
-          for node in nodes:
-              country = node.get("country", "UNKNOWN")
-              countries[country] = countries.get(country, 0) + 1
+          if invalid:
+              raise SystemExit(
+                  f"ERROR: {len(invalid)} invalid candidate records"
+              )
 
-          for country, count in sorted(countries.items()):
-              print(f"{country}: {count}")
+          countries = Counter(
+              item.get("country", "UNKNOWN")
+              for item in data
+          )
+
+          print("Candidate count:", len(data))
+          print("Country distribution:")
+
+          for country in ("US", "NL", "FR", "UNKNOWN"):
+              print(f"  {country}: {countries.get(country, 0)}")
           PY
 
-          echo "Candidate generation completed."
+      # --------------------------------------------------
+      # REAL PROBE
+      # --------------------------------------------------
 
-      # ------------------------------------------------------
-      # 7. TCP screening + all positive tunnel tests
-      # ------------------------------------------------------
-
-      - name: Test all TCP-positive VLESS nodes
+      - name: Run TCP and real tunnel tests
         timeout-minutes: 335
-        shell: bash
         run: |
           set -euo pipefail
 
-          echo "Starting TCP screening and real tunnel tests."
+          python probe.py
 
-          echo "All TCP-positive nodes will enter tunnel testing."
+      # --------------------------------------------------
+      # OUTPUT VALIDATION
+      # --------------------------------------------------
 
-          python -u probe.py
-
-          echo "Probe completed."
-
-      # ------------------------------------------------------
-      # 8. Validate generated outputs
-      # ------------------------------------------------------
-
-      - name: Validate subscriptions and report
-        shell: bash
+      - name: Validate subscription outputs
         run: |
           set -euo pipefail
 
-          test -f vless-sub.txt
+          test -s vless-sub.txt
           test -f vless-fallback.txt
           test -s report.json
 
           python - <<'PY'
           import json
+          from pathlib import Path
 
-          output_files = [
-              "vless-sub.txt",
-              "vless-fallback.txt",
+          primary_path = Path("vless-sub.txt")
+          fallback_path = Path("vless-fallback.txt")
+          report_path = Path("report.json")
+
+          primary = [
+              line.strip()
+              for line in primary_path.read_text(encoding="utf-8").splitlines()
+              if line.strip()
           ]
 
-          output_nodes = {}
+          fallback = [
+              line.strip()
+              for line in fallback_path.read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
 
-          for filename in output_files:
-              with open(filename, encoding="utf-8") as f:
-                  lines = [
-                      line.strip()
-                      for line in f
-                      if line.strip()
-                  ]
-
-              invalid = [
-                  line
-                  for line in lines
-                  if not line.startswith("vless://")
-              ]
-
-              if invalid:
-                  raise SystemExit(
-                      f"Invalid entries found in {filename}"
-                  )
-
-              if len(lines) != len(set(lines)):
-                  raise SystemExit(
-                      f"Duplicate entries found in {filename}"
-                  )
-
-              output_nodes[filename] = set(lines)
-
-              print(f"{filename}: {len(lines)} nodes")
-
-          primary = output_nodes["vless-sub.txt"]
-          fallback = output_nodes["vless-fallback.txt"]
-
-          if primary.intersection(fallback):
-              raise SystemExit(
-                  "A node exists in both primary and fallback."
-              )
-
-          with open("report.json", encoding="utf-8") as f:
+          with report_path.open("r", encoding="utf-8") as f:
               report = json.load(f)
 
           if report.get("status") != "success":
-              raise SystemExit(
-                  "Report status is not success."
-              )
+              raise SystemExit("ERROR: Report status is not success")
 
           summary = report.get("summary", {})
 
-          required_fields = [
+          required = [
               "total_candidates",
               "tcp_passed",
               "tcp_failed",
@@ -285,99 +229,97 @@ jobs:
               "not_tunnel_tested",
           ]
 
-          for field in required_fields:
-              if field not in summary:
-                  raise SystemExit(
-                      f"Missing report field: {field}"
-                  )
+          for key in required:
+              if key not in summary:
+                  raise SystemExit(f"ERROR: Missing report field: {key}")
+
+          if not primary:
+              raise SystemExit("ERROR: Primary subscription is empty")
+
+          if len(primary) != len(set(primary)):
+              raise SystemExit("ERROR: Duplicate primary nodes")
+
+          if len(fallback) != len(set(fallback)):
+              raise SystemExit("ERROR: Duplicate fallback nodes")
+
+          if set(primary) & set(fallback):
+              raise SystemExit("ERROR: Primary and fallback overlap")
+
+          for uri in primary + fallback:
+              if not uri.startswith("vless://"):
+                  raise SystemExit("ERROR: Invalid subscription URI")
 
           if summary["primary_count"] != len(primary):
-              raise SystemExit(
-                  "Primary count does not match report."
-              )
+              raise SystemExit("ERROR: Primary count mismatch")
 
           if summary["fallback_count"] != len(fallback):
-              raise SystemExit(
-                  "Fallback count does not match report."
-              )
+              raise SystemExit("ERROR: Fallback count mismatch")
 
-          if summary["not_tunnel_tested"] != 0:
-              raise SystemExit(
-                  "Some TCP-positive nodes were not tunnel-tested."
-              )
+          if summary["primary_count"] != summary["tunnel_passed"]:
+              raise SystemExit("ERROR: Healthy node count mismatch")
 
           if summary["tunnel_tested"] != summary["tcp_passed"]:
-              raise SystemExit(
-                  "Not all TCP-positive nodes were tunnel-tested."
-              )
+              raise SystemExit("ERROR: Not all TCP-positive nodes were tested")
+
+          if summary["not_tunnel_tested"] != 0:
+              raise SystemExit("ERROR: Some TCP-positive nodes were not tested")
 
           if (
-              summary["primary_count"]
-              + summary["fallback_count"]
+              summary["primary_count"] + summary["fallback_count"]
               != summary["total_candidates"]
           ):
-              raise SystemExit(
-                  "Output node totals do not match candidate count."
-              )
+              raise SystemExit("ERROR: Candidate accounting mismatch")
 
-          print("Report validation passed.")
-          print("All TCP-positive nodes were tested.")
-          print("Subscription validation completed.")
+          if summary["tcp_passed"] + summary["tcp_failed"] != summary["total_candidates"]:
+              raise SystemExit("ERROR: TCP accounting mismatch")
+
+          print("OUTPUT VALIDATION PASSED")
+          print("Primary nodes:", len(primary))
+          print("Fallback nodes:", len(fallback))
+          print("Tunnel-tested nodes:", summary["tunnel_tested"])
+          print("Healthy nodes:", summary["tunnel_passed"])
           PY
 
-      # ------------------------------------------------------
-      # 9. Upload diagnostic report
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # UPLOAD DIAGNOSTIC ARTIFACTS
+      # --------------------------------------------------
 
-      - name: Upload diagnostic report
+      - name: Upload diagnostic files
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vless-test-report
+          name: vless-diagnostic-${{ github.run_number }}
           path: |
-            report.json
             candidates.json
+            report.json
           if-no-files-found: warn
           retention-days: 14
 
-      # ------------------------------------------------------
-      # 10. Remove old project outputs
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # REMOVE OBSOLETE FILES
+      # --------------------------------------------------
 
-      - name: Remove obsolete WS TLS outputs
-        if: success()
-        shell: bash
+      - name: Remove obsolete subscriptions
         run: |
-          set -euo pipefail
-
           rm -f \
             vless-ws-tls.txt \
             vless-ws-tls-all.txt \
             vless-us.txt \
-            vless-ws-tls.txt.new \
-            vless-ws-tls-all.txt.new
-
-          rm -f \
-            candidates.json \
             candidates.json.new \
             report.json.new \
             vless-sub.txt.new \
             vless-fallback.txt.new
 
-      # ------------------------------------------------------
-      # 11. Commit new subscriptions and report
-      # ------------------------------------------------------
+      # --------------------------------------------------
+      # COMMIT AND PUSH
+      # --------------------------------------------------
 
-      - name: Commit subscriptions and report
-        if: success()
-        shell: bash
+      - name: Commit and push subscriptions
         run: |
           set -euo pipefail
 
           git config user.name "github-actions[bot]"
-
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add \
             vless-sub.txt \
@@ -389,9 +331,11 @@ jobs:
             vless-ws-tls-all.txt \
             vless-us.txt
 
-          if ! git diff --cached --quiet; then
-            git commit -m "Update VLESS subscriptions"
-            git push
-          else
-            echo "No changes detected."
+          if git diff --cached --quiet; then
+            echo "No subscription changes to commit."
+            exit 0
           fi
+
+          git commit -m "Update VLESS subscriptions"
+
+          git push
