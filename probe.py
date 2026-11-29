@@ -22,57 +22,23 @@ SING_BOX = os.environ.get("SING_BOX", "./sing-box")
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "8"))
 
 TCP_TIMEOUT = float(os.environ.get("TCP_TIMEOUT", "4"))
+CONNECT_TIMEOUT = float(os.environ.get("CONNECT_TIMEOUT", "8"))
+READ_TIMEOUT = float(os.environ.get("READ_TIMEOUT", "10"))
+STARTUP_TIMEOUT = float(os.environ.get("STARTUP_TIMEOUT", "12"))
 
-CONNECT_TIMEOUT = float(
-    os.environ.get("CONNECT_TIMEOUT", "8")
-)
+MIN_SUCCESS_RATE = float(os.environ.get("MIN_SUCCESS_RATE", "0.75"))
+MIN_SUCCESS_REQUESTS = int(os.environ.get("MIN_SUCCESS_REQUESTS", "3"))
 
-READ_TIMEOUT = float(
-    os.environ.get("READ_TIMEOUT", "10")
-)
+TEST_ROUNDS = int(os.environ.get("TEST_ROUNDS", "2"))
 
-STARTUP_TIMEOUT = float(
-    os.environ.get("STARTUP_TIMEOUT", "12")
-)
-
-MIN_SUCCESS_RATE = float(
-    os.environ.get("MIN_SUCCESS_RATE", "0.75")
-)
-
-MIN_SUCCESS_REQUESTS = int(
-    os.environ.get("MIN_SUCCESS_REQUESTS", "3")
-)
-
-TEST_ROUNDS = int(
-    os.environ.get("TEST_ROUNDS", "2")
-)
-
-SOCKS_PORT_START = int(
-    os.environ.get("SOCKS_PORT_START", "20000")
-)
-
-SOCKS_PORT_END = int(
-    os.environ.get("SOCKS_PORT_END", "45000")
-)
+SOCKS_PORT_START = 20000
+SOCKS_PORT_END = 45000
 
 CANDIDATES_FILE = "candidates.json"
 
 PRIMARY_OUTPUT = "vless-sub.txt"
-
 FALLBACK_OUTPUT = "vless-fallback.txt"
-
 REPORT_OUTPUT = "report.json"
-
-LOG_LOCK = Lock()
-
-PORT_LOCK = Lock()
-
-USED_PORTS = set()
-
-
-# ============================================================
-# TEST DESTINATIONS
-# ============================================================
 
 HEALTH_URLS = [
     "https://www.cloudflare.com/cdn-cgi/trace",
@@ -81,80 +47,45 @@ HEALTH_URLS = [
     "https://www.wikipedia.org/",
 ]
 
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
-)
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
 
+COUNTRIES = ["US", "NL", "FR"]
 
-# ============================================================
-# LOGGING
-# ============================================================
-
-def log(message):
-    with LOG_LOCK:
-        print(
-            f"[{time.strftime('%H:%M:%S')}] {message}",
-            flush=True
-        )
+USED_PORTS = set()
+PORT_LOCK = Lock()
 
 
 # ============================================================
 # FILE HELPERS
 # ============================================================
 
-def atomic_write_text(filename, content):
-    temporary = filename + ".new"
+def atomic_write_text(path, content):
+    temp_path = path + ".new"
 
-    with open(
-        temporary,
-        "w",
-        encoding="utf-8"
-    ) as file:
-        file.write(content)
+    with open(temp_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content)
 
-    os.replace(temporary, filename)
+    os.replace(temp_path, path)
 
 
-def atomic_write_json(filename, data):
-    temporary = filename + ".new"
+def atomic_write_json(path, data):
+    temp_path = path + ".new"
 
-    with open(
-        temporary,
-        "w",
-        encoding="utf-8"
-    ) as file:
-        json.dump(
-            data,
-            file,
-            ensure_ascii=False,
-            indent=2
-        )
+    with open(temp_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
-    os.replace(temporary, filename)
+    os.replace(temp_path, path)
 
-
-# ============================================================
-# LOAD CANDIDATES
-# ============================================================
 
 def load_candidates():
     if not os.path.isfile(CANDIDATES_FILE):
-        raise FileNotFoundError(
-            f"{CANDIDATES_FILE} does not exist."
-        )
+        raise FileNotFoundError(CANDIDATES_FILE)
 
-    with open(
-        CANDIDATES_FILE,
-        "r",
-        encoding="utf-8"
-    ) as file:
-        data = json.load(file)
+    with open(CANDIDATES_FILE, "r", encoding="utf-8") as f:
+        data = json.load(f)
 
     if not isinstance(data, list):
-        raise ValueError(
-            "candidates.json must contain a JSON list."
-        )
+        raise ValueError("candidates.json must contain a JSON list")
 
     candidates = []
 
@@ -167,15 +98,13 @@ def load_candidates():
         if not isinstance(uri, str):
             continue
 
-        if not uri.lower().startswith("vless://"):
+        uri = uri.strip()
+
+        if not uri.startswith("vless://"):
             continue
 
+        item["uri"] = uri
         candidates.append(item)
-
-    if not candidates:
-        raise RuntimeError(
-            "No valid VLESS candidates were loaded."
-        )
 
     return candidates
 
@@ -188,33 +117,29 @@ def parse_vless_uri(uri):
     parsed = urlsplit(uri)
 
     if parsed.scheme.lower() != "vless":
-        raise ValueError("Invalid URI scheme.")
+        raise ValueError("Invalid scheme")
 
-    if not parsed.hostname:
-        raise ValueError("Missing server hostname.")
-
-    if parsed.port is None:
-        raise ValueError("Missing server port.")
+    if not parsed.hostname or not parsed.port:
+        raise ValueError("Missing server or port")
 
     if not parsed.username:
-        raise ValueError("Missing UUID.")
+        raise ValueError("Missing UUID")
 
-    params = parse_qs(
-        parsed.query,
-        keep_blank_values=True
-    )
+    params = parse_qs(parsed.query, keep_blank_values=True)
 
-    params = {
-        key.lower(): values[0] if values else ""
-        for key, values in params.items()
-    }
+    normalized = {}
+
+    for key, values in params.items():
+        normalized[key.lower()] = [
+            unquote(str(value)) for value in values
+        ]
 
     def get_param(*names, default=""):
         for name in names:
-            value = params.get(name.lower())
+            values = normalized.get(name.lower())
 
-            if value is not None and value != "":
-                return unquote(value)
+            if values:
+                return values[0]
 
         return default
 
@@ -222,46 +147,42 @@ def parse_vless_uri(uri):
         "host": parsed.hostname,
         "port": parsed.port,
         "uuid": unquote(parsed.username),
-        "remark": unquote(parsed.fragment or ""),
-        "params": params,
-        "get": get_param,
+        "name": unquote(parsed.fragment or ""),
+        "params": normalized,
+        "security": get_param("security", default="none").lower(),
+        "transport": get_param("type", default="tcp").lower(),
+        "sni": get_param("sni", "servername", default=""),
+        "flow": get_param("flow", default=""),
     }
 
 
 # ============================================================
-# TCP CONNECT TEST
+# TCP TEST
 # ============================================================
 
-def tcp_test(node):
-    """
-    Test TCP reachability from GitHub Actions.
-    This is preliminary screening, not a tunnel test.
-    """
-
+def tcp_test(candidate):
     try:
-        parsed = parse_vless_uri(node["uri"])
+        parsed = parse_vless_uri(candidate["uri"])
 
-        started = time.perf_counter()
+        start = time.perf_counter()
 
         with socket.create_connection(
             (parsed["host"], parsed["port"]),
             timeout=TCP_TIMEOUT
         ):
-            elapsed = (
-                time.perf_counter() - started
-            ) * 1000
+            latency = (time.perf_counter() - start) * 1000
 
         return {
-            "success": True,
-            "latency_ms": round(elapsed, 2),
-            "reason": None,
+            "ok": True,
+            "latency": round(latency, 2),
+            "error": None,
         }
 
     except Exception as exc:
         return {
-            "success": False,
-            "latency_ms": None,
-            "reason": str(exc)[:250],
+            "ok": False,
+            "latency": None,
+            "error": str(exc)[:300],
         }
 
 
@@ -271,29 +192,15 @@ def tcp_test(node):
 
 def allocate_socks_port():
     with PORT_LOCK:
-        for _ in range(500):
-            port = (
-                SOCKS_PORT_START
-                + (
-                    int(time.time_ns())
-                    % (
-                        SOCKS_PORT_END
-                        - SOCKS_PORT_START
-                    )
-                )
-            )
-
+        for port in range(SOCKS_PORT_START, SOCKS_PORT_END):
             if port in USED_PORTS:
                 continue
 
             try:
-                with socket.socket(
-                    socket.AF_INET,
-                    socket.SOCK_STREAM
-                ) as sock:
-                    sock.bind(
-                        ("127.0.0.1", port)
-                    )
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind(("127.0.0.1", port))
+                sock.close()
 
                 USED_PORTS.add(port)
                 return port
@@ -301,9 +208,7 @@ def allocate_socks_port():
             except OSError:
                 continue
 
-    raise RuntimeError(
-        "Could not allocate a free SOCKS port."
-    )
+    raise RuntimeError("No free SOCKS ports available")
 
 
 def release_socks_port(port):
@@ -312,188 +217,137 @@ def release_socks_port(port):
 
 
 # ============================================================
-# TLS CONFIGURATION
+# SING-BOX CONFIGURATION
 # ============================================================
 
 def build_tls(parsed):
-    get = parsed["get"]
-
-    security = get(
-        "security",
-        default="none"
-    ).lower()
+    params = parsed["params"]
+    security = parsed["security"]
 
     if security not in ("tls", "reality"):
         return None
 
-    tls = {
-        "enabled": True,
-        "server_name": get(
-            "sni",
-            "servername",
-            default=parsed["host"]
-        ),
-        "insecure": (
-            get("allowinsecure", default="").lower()
-            in ("1", "true", "yes")
-        ),
-    }
+    def get(name, default=""):
+        values = params.get(name.lower(), [])
+        return values[0] if values else default
 
-    alpn = get("alpn")
-
-    if alpn:
-        tls["alpn"] = [
-            item.strip()
-            for item in alpn.split(",")
-            if item.strip()
-        ]
-
-    fingerprint = get(
-        "fp",
-        "fingerprint"
+    server_name = (
+        parsed["sni"]
+        or get("sni")
+        or get("servername")
+        or parsed["host"]
     )
 
+    tls = {
+        "enabled": True,
+        "server_name": server_name,
+    }
+
+    allow_insecure = get("allowInsecure", get("insecure", ""))
+    if allow_insecure.lower() in ("1", "true", "yes"):
+        tls["insecure"] = True
+
+    alpn = get("alpn")
+    if alpn:
+        tls["alpn"] = [
+            item.strip() for item in alpn.split(",") if item.strip()
+        ]
+
+    fingerprint = get("fp")
     if fingerprint:
         tls["utls"] = {
             "enabled": True,
-            "fingerprint": fingerprint
+            "fingerprint": fingerprint,
         }
 
     if security == "reality":
-        public_key = get(
-            "pbk",
-            "publickey"
-        )
-
-        short_id = get(
-            "sid",
-            "shortid"
-        )
+        public_key = get("pbk")
+        short_id = get("sid")
 
         if not public_key:
-            raise ValueError(
-                "Reality node is missing public key (pbk)."
-            )
+            raise ValueError("Reality configuration missing public key")
 
-        reality = {
+        tls["reality"] = {
             "enabled": True,
             "public_key": public_key,
         }
 
         if short_id:
-            reality["short_id"] = short_id
-
-        tls["reality"] = reality
+            tls["reality"]["short_id"] = short_id
 
     return tls
 
 
-# ============================================================
-# TRANSPORT CONFIGURATION
-# ============================================================
-
 def build_transport(parsed):
-    get = parsed["get"]
+    transport_type = parsed["transport"]
+    params = parsed["params"]
 
-    transport_type = get(
-        "type",
-        "network",
-        default="tcp"
-    ).lower()
+    def get(name, default=""):
+        values = params.get(name.lower(), [])
+        return values[0] if values else default
 
     if transport_type in ("", "tcp"):
         return None
 
     if transport_type == "ws":
         transport = {
-            "type": "ws"
+            "type": "ws",
         }
 
-        path = get("path")
-
+        path = get("path", "/")
         if path:
             transport["path"] = path
 
-        host_header = get(
-            "host",
-            "authority"
-        )
-
-        if host_header:
+        host = get("host")
+        if host:
             transport["headers"] = {
-                "Host": host_header
+                "Host": host,
             }
 
         return transport
 
-    if transport_type in (
-        "httpupgrade",
-        "http-upgrade"
-    ):
+    if transport_type == "httpupgrade":
         transport = {
-            "type": "httpupgrade"
+            "type": "httpupgrade",
         }
 
-        path = get("path")
-
+        path = get("path", "/")
         if path:
             transport["path"] = path
 
-        host_header = get(
-            "host",
-            "authority"
-        )
-
-        if host_header:
-            transport["host"] = host_header
+        host = get("host")
+        if host:
+            transport["host"] = host
 
         return transport
 
     if transport_type in ("http", "h2"):
         transport = {
-            "type": "http"
+            "type": "http",
         }
 
-        path = get("path")
-
+        path = get("path", "/")
         if path:
             transport["path"] = path
 
-        host_header = get(
-            "host",
-            "authority"
-        )
-
-        if host_header:
-            transport["host"] = host_header
+        host = get("host")
+        if host:
+            transport["host"] = [
+                item.strip() for item in host.split(",") if item.strip()
+            ]
 
         return transport
 
-    if transport_type in (
-        "grpc",
-        "xhttp",
-        "splithttp"
-    ):
+    if transport_type in ("grpc", "xhttp", "splithttp"):
         raise ValueError(
-            f"Unsupported transport: {transport_type}"
+            "Unsupported transport intentionally excluded: "
+            + transport_type
         )
 
-    raise ValueError(
-        f"Unsupported transport type: {transport_type}"
-    )
+    raise ValueError("Unsupported transport: " + transport_type)
 
 
-# ============================================================
-# BUILD SING-BOX CONFIGURATION
-# ============================================================
-
-def build_config(node, socks_port):
-    parsed = parse_vless_uri(
-        node["uri"]
-    )
-
-    get = parsed["get"]
-
+def build_config(parsed, socks_port):
     outbound = {
         "type": "vless",
         "tag": "proxy",
@@ -502,25 +356,22 @@ def build_config(node, socks_port):
         "uuid": parsed["uuid"],
     }
 
-    flow = get("flow")
-
-    if flow:
-        outbound["flow"] = flow
+    if parsed["flow"]:
+        outbound["flow"] = parsed["flow"]
 
     tls = build_tls(parsed)
 
-    if tls is not None:
+    if tls:
         outbound["tls"] = tls
 
     transport = build_transport(parsed)
 
-    if transport is not None:
+    if transport:
         outbound["transport"] = transport
 
     return {
         "log": {
             "level": "error",
-            "timestamp": True,
         },
         "inbounds": [
             {
@@ -547,576 +398,548 @@ def build_config(node, socks_port):
 # SING-BOX PROCESS
 # ============================================================
 
-def start_singbox(config, working_directory):
-    config_path = os.path.join(
-        working_directory,
-        "config.json"
-    )
+def start_singbox(config, workdir):
+    config_path = os.path.join(workdir, "config.json")
 
-    with open(
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(config, f, ensure_ascii=False)
+
+    command = [
+        SING_BOX,
+        "run",
+        "-c",
         config_path,
-        "w",
-        encoding="utf-8"
-    ) as file:
-        json.dump(
-            config,
-            file,
-            ensure_ascii=False,
-            indent=2
-        )
+    ]
+
+    log_path = os.path.join(workdir, "singbox.log")
+    log_file = open(log_path, "w", encoding="utf-8")
 
     process = subprocess.Popen(
-        [
-            SING_BOX,
-            "run",
-            "-c",
-            config_path,
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        command,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        cwd=workdir,
     )
 
-    return process
+    return process, log_file, log_path
 
 
-def stop_singbox(process):
-    if process is None:
-        return
+def stop_singbox(process, log_file=None):
+    if process is not None:
+        try:
+            if process.poll() is None:
+                process.terminate()
 
-    try:
-        if process.poll() is None:
-            process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=3)
+        except Exception:
+            pass
 
-            try:
-                process.wait(timeout=3)
-
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
-
-    except Exception:
-        pass
+    if log_file is not None:
+        try:
+            log_file.close()
+        except Exception:
+            pass
 
 
-# ============================================================
-# WAIT FOR SOCKS
-# ============================================================
+def wait_for_proxy(port, process):
+    deadline = time.time() + STARTUP_TIMEOUT
 
-def wait_for_proxy(process, port):
-    deadline = (
-        time.monotonic()
-        + STARTUP_TIMEOUT
-    )
-
-    while time.monotonic() < deadline:
+    while time.time() < deadline:
         if process.poll() is not None:
             return False
 
         try:
             with socket.create_connection(
                 ("127.0.0.1", port),
-                timeout=0.4
+                timeout=0.5
             ):
                 return True
 
         except OSError:
-            time.sleep(0.2)
+            time.sleep(0.25)
 
     return False
-
-
-# ============================================================
-# HTTP REQUEST THROUGH SOCKS
-# ============================================================
-
-def request_through_proxy(proxy_url, url):
-    proxies = {
-        "http": proxy_url,
-        "https": proxy_url,
-    }
-
-    headers = {
-        "User-Agent": USER_AGENT,
-        "Accept": "*/*",
-        "Connection": "close",
-    }
-
-    started = time.perf_counter()
-
-    response = requests.get(
-        url,
-        proxies=proxies,
-        headers=headers,
-        timeout=(
-            CONNECT_TIMEOUT,
-            READ_TIMEOUT
-        ),
-        allow_redirects=True,
-        stream=True,
-    )
-
-    elapsed = (
-        time.perf_counter() - started
-    ) * 1000
-
-    status = response.status_code
-
-    response.close()
-
-    return {
-        "success": 200 <= status < 400,
-        "latency_ms": round(elapsed, 2),
-        "status": status,
-        "url": url,
-    }
 
 
 # ============================================================
 # REAL TUNNEL TEST
 # ============================================================
 
-def test_real_tunnel(node):
-    socks_port = None
-    process = None
-    working_directory = None
+def request_through_proxy(session, url, proxy_url):
+    start = time.perf_counter()
 
     try:
-        socks_port = allocate_socks_port()
-
-        proxy_url = (
-            f"socks5h://127.0.0.1:{socks_port}"
+        response = session.get(
+            url,
+            proxies={
+                "http": proxy_url,
+                "https": proxy_url,
+            },
+            timeout=(CONNECT_TIMEOUT, READ_TIMEOUT),
+            allow_redirects=True,
+            stream=True,
         )
 
-        config = build_config(
-            node,
-            socks_port
-        )
+        status = response.status_code
+        response.close()
 
-        working_directory = tempfile.mkdtemp(
-            prefix="vless-probe-"
-        )
+        elapsed = (time.perf_counter() - start) * 1000
 
-        process = start_singbox(
-            config,
-            working_directory
-        )
-
-        if not wait_for_proxy(
-            process,
-            socks_port
-        ):
+        if 200 <= status < 400:
             return {
-                "success": False,
-                "reason": "sing-box startup failed",
+                "ok": True,
+                "latency": round(elapsed, 2),
+                "status": status,
+                "error": None,
+            }
+
+        return {
+            "ok": False,
+            "latency": round(elapsed, 2),
+            "status": status,
+            "error": "HTTP status " + str(status),
+        }
+
+    except Exception as exc:
+        elapsed = (time.perf_counter() - start) * 1000
+
+        return {
+            "ok": False,
+            "latency": round(elapsed, 2),
+            "status": None,
+            "error": str(exc)[:300],
+        }
+
+
+def test_real_tunnel(candidate):
+    uri = candidate["uri"]
+
+    port = None
+    process = None
+    log_file = None
+    workdir = None
+
+    results = []
+
+    try:
+        parsed = parse_vless_uri(uri)
+
+        port = allocate_socks_port()
+
+        workdir = tempfile.mkdtemp(prefix="vless_probe_")
+
+        config = build_config(parsed, port)
+
+        process, log_file, log_path = start_singbox(
+            config,
+            workdir
+        )
+
+        if not wait_for_proxy(port, process):
+            error = "sing-box failed to start SOCKS proxy"
+
+            if os.path.isfile(log_path):
+                with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                    log_text = f.read()[-1500:]
+                    if log_text.strip():
+                        error += ": " + log_text
+
+            return {
+                "ok": False,
                 "success_count": 0,
                 "total_requests": 0,
                 "success_rate": 0,
-                "latency_ms": None,
-                "jitter_ms": None,
+                "median_latency": None,
+                "jitter": None,
+                "error": error[:1800],
+                "requests": [],
             }
 
-        latencies = []
-        success_count = 0
-        total_requests = 0
-        errors = []
+        proxy_url = "socks5h://127.0.0.1:" + str(port)
 
-        for round_index in range(TEST_ROUNDS):
-            if process.poll() is not None:
-                errors.append(
-                    "sing-box process exited unexpectedly"
-                )
-                break
+        session = requests.Session()
+        session.headers.update({
+            "User-Agent": USER_AGENT,
+            "Connection": "close",
+        })
 
+        for round_number in range(TEST_ROUNDS):
             for url in HEALTH_URLS:
-                total_requests += 1
+                if process.poll() is not None:
+                    results.append({
+                        "ok": False,
+                        "latency": None,
+                        "status": None,
+                        "error": "sing-box process stopped",
+                    })
+                    continue
 
-                try:
-                    result = request_through_proxy(
-                        proxy_url,
-                        url
-                    )
+                result = request_through_proxy(
+                    session,
+                    url,
+                    proxy_url
+                )
 
-                    if result["success"]:
-                        success_count += 1
+                result["url"] = url
+                result["round"] = round_number + 1
 
-                        latencies.append(
-                            result["latency_ms"]
-                        )
+                results.append(result)
 
-                    else:
-                        errors.append(
-                            f"HTTP {result['status']} "
-                            f"from {url}"
-                        )
+        session.close()
 
-                except Exception as exc:
-                    errors.append(
-                        f"{url}: {str(exc)[:150]}"
-                    )
+        total_requests = len(results)
+
+        successful = [
+            item for item in results if item["ok"]
+        ]
+
+        latencies = [
+            item["latency"]
+            for item in successful
+            if item["latency"] is not None
+        ]
+
+        success_count = len(successful)
 
         success_rate = (
             success_count / total_requests
-            if total_requests
-            else 0
+            if total_requests else 0
         )
 
         median_latency = (
             statistics.median(latencies)
-            if latencies
-            else None
+            if latencies else None
         )
 
         jitter = None
 
         if len(latencies) >= 2:
-            differences = [
-                abs(
-                    latencies[index]
-                    - latencies[index - 1]
-                )
-                for index in range(1, len(latencies))
-            ]
+            jitter = statistics.pstdev(latencies)
 
-            jitter = round(
-                statistics.mean(differences),
-                2
-            )
-
-        success = (
+        accepted = (
             success_count >= MIN_SUCCESS_REQUESTS
             and success_rate >= MIN_SUCCESS_RATE
         )
 
         return {
-            "success": success,
-            "reason": (
-                None
-                if success
-                else (
-                    errors[0]
-                    if errors
-                    else "Tunnel success threshold not met"
-                )
-            ),
+            "ok": accepted,
             "success_count": success_count,
             "total_requests": total_requests,
-            "success_rate": round(
-                success_rate,
-                3
-            ),
-            "latency_ms": (
+            "success_rate": round(success_rate, 4),
+            "median_latency": (
                 round(median_latency, 2)
-                if median_latency is not None
-                else None
+                if median_latency is not None else None
             ),
-            "jitter_ms": jitter,
+            "jitter": (
+                round(jitter, 2)
+                if jitter is not None else None
+            ),
+            "error": None if accepted else "Tunnel health threshold not met",
+            "requests": results,
         }
 
     except Exception as exc:
         return {
-            "success": False,
-            "reason": str(exc)[:300],
-            "success_count": 0,
-            "total_requests": 0,
+            "ok": False,
+            "success_count": sum(1 for item in results if item.get("ok")),
+            "total_requests": len(results),
             "success_rate": 0,
-            "latency_ms": None,
-            "jitter_ms": None,
+            "median_latency": None,
+            "jitter": None,
+            "error": str(exc)[:1000],
+            "requests": results,
         }
 
     finally:
-        stop_singbox(process)
+        stop_singbox(process, log_file)
 
-        if working_directory:
-            shutil.rmtree(
-                working_directory,
-                ignore_errors=True
-            )
+        if port is not None:
+            release_socks_port(port)
 
-        if socks_port is not None:
-            release_socks_port(socks_port)
+        if workdir and os.path.isdir(workdir):
+            shutil.rmtree(workdir, ignore_errors=True)
 
 
 # ============================================================
-# NODE SCORING
+# SCORING
 # ============================================================
 
-def node_score(result):
-    success_rate = result.get(
-        "success_rate",
-        0
-    )
+def node_score(tunnel_result):
+    if not tunnel_result or not tunnel_result.get("ok"):
+        return -1
 
-    latency = result.get(
-        "latency_ms"
-    )
+    success_rate = tunnel_result.get("success_rate") or 0
+    latency = tunnel_result.get("median_latency")
+    jitter = tunnel_result.get("jitter")
 
-    jitter = result.get(
-        "jitter_ms"
-    )
-
-    if latency is None:
-        latency = 10000
-
-    if jitter is None:
-        jitter = 10000
+    latency = latency if latency is not None else 10000
+    jitter = jitter if jitter is not None else 10000
 
     score = (
-        success_rate * 60
-        + max(
-            0,
-            25 - min(latency / 40, 25)
-        )
-        + max(
-            0,
-            15 - min(jitter / 20, 15)
-        )
+        success_rate * 1000
+        - min(latency, 5000) * 0.5
+        - min(jitter, 3000) * 0.2
     )
 
     return round(score, 3)
 
 
 # ============================================================
-# TCP SCREENING
+# PARALLEL TESTING
 # ============================================================
 
-def run_tcp_screening(candidates):
-    log(
-        f"Starting TCP screening for "
-        f"{len(candidates)} candidates."
-    )
-
+def run_tcp_tests(candidates):
     results = [None] * len(candidates)
 
-    with ThreadPoolExecutor(
-        max_workers=MAX_WORKERS
-    ) as executor:
+    print("Starting TCP screening:", len(candidates), flush=True)
 
-        future_map = {
-            executor.submit(
-                tcp_test,
-                node
-            ): index
-
-            for index, node in enumerate(candidates)
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        futures = {
+            executor.submit(tcp_test, candidate): index
+            for index, candidate in enumerate(candidates)
         }
 
         completed = 0
 
-        for future in as_completed(future_map):
-            index = future_map[future]
-            completed += 1
+        for future in as_completed(futures):
+            index = futures[future]
 
             try:
                 results[index] = future.result()
-
             except Exception as exc:
                 results[index] = {
-                    "success": False,
-                    "latency_ms": None,
-                    "reason": str(exc)[:250],
+                    "ok": False,
+                    "latency": None,
+                    "error": str(exc)[:300],
                 }
 
-            if completed % 100 == 0:
-                log(
-                    f"TCP progress: "
-                    f"{completed}/{len(candidates)}"
+            completed += 1
+
+            if completed % 50 == 0 or completed == len(candidates):
+                print(
+                    "TCP progress:",
+                    completed,
+                    "/",
+                    len(candidates),
+                    flush=True
                 )
 
     return results
 
 
-# ============================================================
-# REAL TUNNEL SCREENING
-# ============================================================
+def run_tunnel_tests(candidates):
+    results = [None] * len(candidates)
 
-def run_tunnel_screening(nodes):
-    log(
-        f"Starting real tunnel tests for "
-        f"{len(nodes)} candidates."
+    print(
+        "Starting real tunnel tests:",
+        len(candidates),
+        flush=True
     )
 
-    results = [None] * len(nodes)
-
-    with ThreadPoolExecutor(
-        max_workers=MAX_WORKERS
-    ) as executor:
-
-        future_map = {
-            executor.submit(
-                test_real_tunnel,
-                node
-            ): index
-
-            for index, node in enumerate(nodes)
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        futures = {
+            executor.submit(test_real_tunnel, candidate): index
+            for index, candidate in enumerate(candidates)
         }
 
         completed = 0
 
-        for future in as_completed(future_map):
-            index = future_map[future]
-            completed += 1
+        for future in as_completed(futures):
+            index = futures[future]
 
             try:
                 results[index] = future.result()
-
             except Exception as exc:
                 results[index] = {
-                    "success": False,
-                    "reason": str(exc)[:250],
+                    "ok": False,
                     "success_count": 0,
                     "total_requests": 0,
                     "success_rate": 0,
-                    "latency_ms": None,
-                    "jitter_ms": None,
+                    "median_latency": None,
+                    "jitter": None,
+                    "error": str(exc)[:1000],
+                    "requests": [],
                 }
 
-            if completed % 10 == 0:
-                log(
-                    f"Tunnel progress: "
-                    f"{completed}/{len(nodes)}"
+            completed += 1
+
+            if completed % 10 == 0 or completed == len(candidates):
+                passed = sum(
+                    1 for item in results
+                    if item is not None and item.get("ok")
+                )
+
+                print(
+                    "Tunnel progress:",
+                    completed,
+                    "/",
+                    len(candidates),
+                    "| Healthy:",
+                    passed,
+                    flush=True
                 )
 
     return results
 
 
 # ============================================================
-# OUTPUT GENERATION
+# REPORT GENERATION
 # ============================================================
 
-def generate_outputs(
-    candidates,
-    tcp_results,
-    tunnel_results,
-    tested_indexes
-):
-    primary_nodes = []
-    fallback_nodes = []
+def build_report_node(candidate, tcp_result, tunnel_result):
+    parsed = parse_vless_uri(candidate["uri"])
+
+    tunnel_ok = bool(
+        tunnel_result and tunnel_result.get("ok")
+    )
+
+    return {
+        "name": candidate.get("name") or parsed["name"],
+        "country": candidate.get("country", "UNKNOWN"),
+        "country_name": candidate.get("country_name", ""),
+        "host": parsed["host"],
+        "port": parsed["port"],
+        "transport": parsed["transport"],
+        "security": parsed["security"],
+        "tcp": tcp_result,
+        "tunnel": tunnel_result,
+        "accepted": bool(tcp_result and tcp_result.get("ok") and tunnel_ok),
+        "score": node_score(tunnel_result),
+    }
+
+
+def generate_outputs(candidates, tcp_results, tunnel_results):
+    primary = []
+    fallback = []
+
     report_nodes = []
 
-    for index, node in enumerate(candidates):
-        tcp = tcp_results[index]
+    tcp_passed = 0
+    tcp_failed = 0
+    tunnel_passed = 0
 
-        tunnel = tunnel_results.get(index)
+    tunnel_index = 0
 
-        accepted = (
-            tcp is not None
-            and tcp.get("success")
-            and tunnel is not None
-            and tunnel.get("success")
-        )
+    for index, candidate in enumerate(candidates):
+        tcp_result = tcp_results[index]
 
-        report_nodes.append({
-            "name": node.get("name", ""),
-            "country": node.get("country", ""),
-            "country_name": node.get("country_name", ""),
-            "host": node.get("host", ""),
-            "port": node.get("port", ""),
-            "transport": node.get("transport", ""),
-            "security": node.get("security", ""),
-            "tcp": tcp,
-            "tunnel": tunnel,
-            "accepted": accepted,
-        })
+        if tcp_result and tcp_result.get("ok"):
+            tcp_passed += 1
 
-        if accepted:
-            primary_nodes.append({
-                "node": node,
-                "result": tunnel,
-            })
+            tunnel_result = tunnel_results[tunnel_index]
+            tunnel_index += 1
+
+            if tunnel_result and tunnel_result.get("ok"):
+                tunnel_passed += 1
+                primary.append((candidate, tunnel_result))
+
+            else:
+                fallback.append(candidate)
 
         else:
-            fallback_nodes.append(node)
+            tcp_failed += 1
+            tunnel_result = None
+            fallback.append(candidate)
 
-    primary_nodes.sort(
-        key=lambda item: node_score(
-            item["result"]
-        ),
+        try:
+            report_node = build_report_node(
+                candidate,
+                tcp_result,
+                tunnel_result
+            )
+        except Exception as exc:
+            report_node = {
+                "name": candidate.get("name", ""),
+                "country": candidate.get("country", "UNKNOWN"),
+                "tcp": tcp_result,
+                "tunnel": tunnel_result,
+                "accepted": False,
+                "error": str(exc)[:500],
+            }
+
+        report_nodes.append(report_node)
+
+    primary.sort(
+        key=lambda item: item[1].get("score", -1),
         reverse=True
     )
 
     primary_uris = [
-        item["node"]["uri"]
-        for item in primary_nodes
+        candidate["uri"] for candidate, _ in primary
     ]
 
     fallback_uris = [
-        node["uri"]
-        for node in fallback_nodes
+        candidate["uri"] for candidate in fallback
     ]
-
-    atomic_write_text(
-        PRIMARY_OUTPUT,
-        "\n".join(primary_uris)
-        + ("\n" if primary_uris else "")
-    )
-
-    atomic_write_text(
-        FALLBACK_OUTPUT,
-        "\n".join(fallback_uris)
-        + ("\n" if fallback_uris else "")
-    )
-
-    tcp_pass = sum(
-        1
-        for result in tcp_results
-        if result and result.get("success")
-    )
-
-    tunnel_pass = len(primary_nodes)
 
     country_stats = {}
 
-    for country in ("US", "NL", "FR"):
+    for country in COUNTRIES:
         country_candidates = [
-            node
-            for node in candidates
-            if node.get("country") == country
+            item for item in candidates
+            if item.get("country") == country
         ]
 
         country_primary = [
-            item["node"]
-            for item in primary_nodes
-            if item["node"].get("country") == country
+            item for item, _ in primary
+            if item.get("country") == country
         ]
 
         country_stats[country] = {
             "candidates": len(country_candidates),
-            "accepted": len(country_primary),
+            "healthy": len(country_primary),
         }
 
     report = {
-        "status": "success",
-        "source": (
-            "https://radarhub.top/protocols/vless.txt"
-        ),
-        "generated_at": time.strftime(
-            "%Y-%m-%dT%H:%M:%SZ",
-            time.gmtime()
-        ),
-        "countries": country_stats,
+        "status": "success" if primary_uris else "no_healthy_nodes",
         "summary": {
             "total_candidates": len(candidates),
-            "tcp_passed": tcp_pass,
-            "tcp_failed": len(candidates) - tcp_pass,
-            "tunnel_tested": len(tested_indexes),
-            "tunnel_passed": tunnel_pass,
+            "tcp_passed": tcp_passed,
+            "tcp_failed": tcp_failed,
+            "tunnel_tested": tcp_passed,
+            "tunnel_passed": tunnel_passed,
             "primary_count": len(primary_uris),
             "fallback_count": len(fallback_uris),
             "not_tunnel_tested": 0,
         },
+        "country_stats": country_stats,
         "settings": {
             "max_workers": MAX_WORKERS,
+            "tcp_timeout": TCP_TIMEOUT,
+            "connect_timeout": CONNECT_TIMEOUT,
+            "read_timeout": READ_TIMEOUT,
+            "startup_timeout": STARTUP_TIMEOUT,
             "test_rounds": TEST_ROUNDS,
             "minimum_success_rate": MIN_SUCCESS_RATE,
             "minimum_success_requests": MIN_SUCCESS_REQUESTS,
             "grpc_enabled": False,
+            "all_tcp_positive_nodes_tested": True,
         },
         "nodes": report_nodes,
     }
 
-    atomic_write_json(
-        REPORT_OUTPUT,
-        report
+    # Save report even if no healthy node exists.
+    atomic_write_json(REPORT_OUTPUT, report)
+
+    # Never overwrite the previous primary subscription with an empty file.
+    if not primary_uris:
+        raise RuntimeError(
+            "No healthy tunnel nodes found. "
+            "Previous subscription files were preserved."
+        )
+
+    atomic_write_text(
+        PRIMARY_OUTPUT,
+        "\n".join(primary_uris) + "\n"
+    )
+
+    atomic_write_text(
+        FALLBACK_OUTPUT,
+        "\n".join(fallback_uris) + ("\n" if fallback_uris else "")
     )
 
     return report
@@ -1129,40 +952,26 @@ def generate_outputs(
 def validate_singbox():
     if not os.path.isfile(SING_BOX):
         raise FileNotFoundError(
-            f"sing-box executable not found: {SING_BOX}"
+            "sing-box executable not found: " + SING_BOX
         )
 
     if os.name != "nt":
-        os.chmod(
-            SING_BOX,
-            0o755
-        )
+        os.chmod(SING_BOX, 0o755)
 
     result = subprocess.run(
-        [
-            SING_BOX,
-            "version"
-        ],
+        [SING_BOX, "version"],
         capture_output=True,
         text=True,
-        timeout=10
+        timeout=15,
     )
 
     if result.returncode != 0:
         raise RuntimeError(
             "sing-box version check failed: "
-            + result.stderr[:500]
+            + (result.stderr or result.stdout)[-1000:]
         )
 
-    version_line = (
-        result.stdout.strip().splitlines()[0]
-        if result.stdout.strip()
-        else "Version unavailable"
-    )
-
-    log(
-        f"sing-box: {version_line}"
-    )
+    print("sing-box version:", result.stdout.strip(), flush=True)
 
 
 # ============================================================
@@ -1172,152 +981,66 @@ def validate_singbox():
 def main():
     started = time.time()
 
-    log("=" * 65)
-    log("VLESS REAL TUNNEL PROBE")
-    log("=" * 65)
+    if MAX_WORKERS < 1:
+        raise ValueError("MAX_WORKERS must be at least 1")
+
+    if TEST_ROUNDS < 1:
+        raise ValueError("TEST_ROUNDS must be at least 1")
+
+    if not 0 <= MIN_SUCCESS_RATE <= 1:
+        raise ValueError("MIN_SUCCESS_RATE must be between 0 and 1")
 
     validate_singbox()
 
     candidates = load_candidates()
 
-    log(
-        f"Loaded candidates: {len(candidates)}"
-    )
+    if not candidates:
+        raise RuntimeError("No valid VLESS candidates found")
 
-    # --------------------------------------------------------
-    # 1. TCP screening of ALL candidates
-    # --------------------------------------------------------
+    print("Candidates loaded:", len(candidates), flush=True)
 
-    tcp_results = run_tcp_screening(
-        candidates
-    )
+    tcp_results = run_tcp_tests(candidates)
 
-    tcp_pass_indexes = [
-        index
-        for index, result in enumerate(tcp_results)
-        if result and result.get("success")
+    tcp_positive = [
+        candidate
+        for candidate, result in zip(candidates, tcp_results)
+        if result and result.get("ok")
     ]
 
-    log(
-        f"TCP passed: {len(tcp_pass_indexes)}"
+    print(
+        "TCP-positive candidates:",
+        len(tcp_positive),
+        flush=True
     )
 
-    log(
-        f"TCP failed: "
-        f"{len(candidates) - len(tcp_pass_indexes)}"
-    )
-
-    # --------------------------------------------------------
-    # 2. Test ALL TCP-positive candidates
-    # --------------------------------------------------------
-
-    selected_indexes = tcp_pass_indexes
-
-    log(
-        f"All TCP-positive nodes selected for "
-        f"real tunnel testing: {len(selected_indexes)}"
-    )
-
-    # --------------------------------------------------------
-    # 3. Real tunnel testing
-    # --------------------------------------------------------
-
-    selected_nodes = [
-        candidates[index]
-        for index in selected_indexes
-    ]
-
-    selected_results = run_tunnel_screening(
-        selected_nodes
-    )
-
-    tunnel_results = {}
-
-    for position, original_index in enumerate(
-        selected_indexes
-    ):
-        tunnel_results[original_index] = (
-            selected_results[position]
-        )
-
-    # --------------------------------------------------------
-    # 4. Generate subscriptions and report
-    # --------------------------------------------------------
+    # Every TCP-positive candidate is tested.
+    tunnel_results = run_tunnel_tests(tcp_positive)
 
     report = generate_outputs(
         candidates,
         tcp_results,
-        tunnel_results,
-        set(selected_indexes)
+        tunnel_results
     )
 
-    elapsed = round(
+    report["elapsed_seconds"] = round(
         time.time() - started,
         2
     )
 
-    report["elapsed_seconds"] = elapsed
-
-    atomic_write_json(
-        REPORT_OUTPUT,
-        report
-    )
-
-    # --------------------------------------------------------
-    # 5. Summary
-    # --------------------------------------------------------
+    atomic_write_json(REPORT_OUTPUT, report)
 
     summary = report["summary"]
 
-    log("=" * 65)
-    log("PROBE COMPLETED")
-    log("=" * 65)
-
-    log(
-        f"Total candidates: "
-        f"{summary['total_candidates']}"
-    )
-
-    log(
-        f"TCP passed: "
-        f"{summary['tcp_passed']}"
-    )
-
-    log(
-        f"Tunnel tested: "
-        f"{summary['tunnel_tested']}"
-    )
-
-    log(
-        f"Tunnel passed: "
-        f"{summary['tunnel_passed']}"
-    )
-
-    log(
-        f"Primary subscription: "
-        f"{summary['primary_count']}"
-    )
-
-    log(
-        f"Fallback subscription: "
-        f"{summary['fallback_count']}"
-    )
-
-    log(
-        f"Elapsed: {elapsed} seconds"
-    )
-
-    log(
-        f"Primary output: {PRIMARY_OUTPUT}"
-    )
-
-    log(
-        f"Fallback output: {FALLBACK_OUTPUT}"
-    )
-
-    log(
-        f"Report: {REPORT_OUTPUT}"
-    )
+    print("\n========== FINAL REPORT ==========", flush=True)
+    print("Total candidates:", summary["total_candidates"], flush=True)
+    print("TCP passed:", summary["tcp_passed"], flush=True)
+    print("TCP failed:", summary["tcp_failed"], flush=True)
+    print("Tunnel tested:", summary["tunnel_tested"], flush=True)
+    print("Tunnel passed:", summary["tunnel_passed"], flush=True)
+    print("Primary nodes:", summary["primary_count"], flush=True)
+    print("Fallback nodes:", summary["fallback_count"], flush=True)
+    print("Elapsed seconds:", report["elapsed_seconds"], flush=True)
+    print("==================================", flush=True)
 
 
 if __name__ == "__main__":
