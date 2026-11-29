@@ -1,16 +1,16 @@
 {
-  "timestamp": "2026-11-28 23:15:21 UTC",
+  "timestamp": "2026-11-29 05:39:00 UTC",
   "status": "success",
   "ranking_method": "stability_first_latency_jitter_optional_speed",
   "source_candidates": 600,
   "eligible_vless_ws_tls": 600,
   "max_global_candidates": 600,
   "selected_for_testing": 600,
-  "tunnel_successful": 35,
-  "healthy_nodes": 35,
-  "speed_tested": 35,
-  "successful_download_tests": 33,
-  "successful_upload_tests": 33,
+  "tunnel_successful": 69,
+  "healthy_nodes": 69,
+  "speed_tested": 50,
+  "successful_download_tests": 42,
+  "successful_upload_tests": 43,
   "required_top_count": 20,
   "health_thresholds": {
     "minimum_success_rate": 0.8,
@@ -42,7 +42,7 @@
     "global_testing_includes_us": true,
     "global_testing_includes_other_countries": true,
     "selected_for_testing": 600,
-    "healthy_nodes": 35,
+    "healthy_nodes": 69,
     "published_count": 20
   },
   "ranking_weights": {
@@ -59,268 +59,23 @@
   },
   "failures": {
     "ValueError: INVALID_SING_BOX_CONFIG": 47,
-    "HEALTH_CHECK_FAILED": 518,
-    "SPEED_DOWNLOAD_FAILED": 2,
-    "SPEED_UPLOAD_FAILED": 2
+    "HEALTH_CHECK_FAILED": 484,
+    "SPEED_DOWNLOAD_FAILED": 8,
+    "SPEED_UPLOAD_FAILED": 7
   },
   "top_results": [
     {
-      "server": "x.m-90.xyz",
+      "server": "188.114.96.6",
       "port": 443,
-      "remark": "🇺🇸 United States 1895",
-      "score": 85.8,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 194.29,
-      "jitter_ms": 5.0,
-      "success_rate": 1.0,
-      "download_mbps": 1.06,
-      "upload_mbps": 2.82,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 15.063,
-        "bytes": 2000000,
-        "mbps": 1.06
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.489,
-        "bytes": 524288,
-        "mbps": 2.82
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "x.m-90.xyz",
-      "port": 443,
-      "remark": "🇺🇸 United States 2833",
-      "score": 85.68,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 192.13,
-      "jitter_ms": 2.42,
-      "success_rate": 1.0,
-      "download_mbps": 1.59,
-      "upload_mbps": 1.57,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 10.093,
-        "bytes": 2000000,
-        "mbps": 1.59
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 2.664,
-        "bytes": 524288,
-        "mbps": 1.57
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "hw7.jirjirakirani.com",
-      "port": 993,
-      "remark": "🇩🇪 Germany 1499",
-      "score": 79.57,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 536.76,
-      "jitter_ms": 0.79,
-      "success_rate": 1.0,
-      "download_mbps": 12.53,
-      "upload_mbps": 7.05,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.277,
-        "bytes": 2000000,
-        "mbps": 12.53
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 0.595,
-        "bytes": 524288,
-        "mbps": 7.05
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "hw8.iranichergh.com",
-      "port": 993,
-      "remark": "🇩🇪 Germany 1728",
-      "score": 75.71,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 599.86,
-      "jitter_ms": 52.33,
-      "success_rate": 1.0,
-      "download_mbps": 5.2,
-      "upload_mbps": 7.04,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 3.079,
-        "bytes": 2000000,
-        "mbps": 5.2
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 0.596,
-        "bytes": 524288,
-        "mbps": 7.04
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "191.217.215.228",
-      "port": 2096,
-      "remark": "🇩🇪 Germany 1277",
-      "score": 74.24,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 612.13,
-      "jitter_ms": 59.62,
-      "success_rate": 1.0,
-      "download_mbps": 10.84,
-      "upload_mbps": 1.0,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.477,
-        "bytes": 2000000,
-        "mbps": 10.84
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 4.194,
-        "bytes": 524288,
-        "mbps": 1.0
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "ifi1.modemjibi.com",
-      "port": 993,
-      "remark": "🇩🇪 Germany 1352",
-      "score": 73.55,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 702.32,
-      "jitter_ms": 28.45,
-      "success_rate": 1.0,
-      "download_mbps": 4.47,
-      "upload_mbps": 6.06,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 3.576,
-        "bytes": 2000000,
-        "mbps": 4.47
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 0.692,
-        "bytes": 524288,
-        "mbps": 6.06
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "ifi1.modemjibi.com",
-      "port": 993,
-      "remark": "🇩🇪 Germany 0537",
-      "score": 72.78,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 720.56,
-      "jitter_ms": 33.2,
-      "success_rate": 1.0,
-      "download_mbps": 5.13,
-      "upload_mbps": 5.1,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 3.118,
-        "bytes": 2000000,
-        "mbps": 5.13
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 0.823,
-        "bytes": 524288,
-        "mbps": 5.1
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "188.114.98.0",
-      "port": 443,
-      "remark": "🇩🇪 Germany 1529",
-      "score": 71.46,
+      "remark": "🇩🇪 Germany 1524",
+      "score": 87.64,
       "score_basis": [
         "stability",
         "latency",
         "jitter"
       ],
-      "latency_ms": 93.28,
-      "jitter_ms": 2954.89,
+      "latency_ms": 99.03,
+      "jitter_ms": 10.08,
       "success_rate": 0.833,
       "download_mbps": null,
       "upload_mbps": null,
@@ -328,7 +83,7 @@
         "ok": false,
         "http_status": null,
         "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE",
-        "elapsed_seconds": 0.04,
+        "elapsed_seconds": 0.05,
         "bytes": 0,
         "mbps": null
       },
@@ -336,7 +91,7 @@
         "ok": false,
         "http_status": null,
         "error": "SSLError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF oc",
-        "elapsed_seconds": 0.033,
+        "elapsed_seconds": 0.045,
         "bytes": 0,
         "mbps": null
       },
@@ -346,93 +101,398 @@
       ]
     },
     {
-      "server": "xinnusvpn.duckdns.org",
-      "port": 8443,
-      "remark": "🇷🇺 Russia 0111",
-      "score": 69.01,
+      "server": "hw7.jirjirakirani.com",
+      "port": 993,
+      "remark": "🇩🇪 Germany 1499",
+      "score": 85.62,
       "score_basis": [
         "stability",
         "latency",
-        "jitter",
-        "speed"
+        "jitter"
       ],
-      "latency_ms": 575.03,
-      "jitter_ms": 24.14,
-      "success_rate": 0.833,
-      "download_mbps": 3.71,
-      "upload_mbps": 8.35,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 4.316,
-        "bytes": 2000000,
-        "mbps": 3.71
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 0.502,
-        "bytes": 524288,
-        "mbps": 8.35
-      },
-      "speed_proxy_error": null,
-      "request_errors": [
-        "ConnectionError: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Max retries exceeded with url: / (Caused by NewConnectionError(\"SOCKSHTTPSConnection(host='www.microsoft.com', port=44"
-      ]
-    },
-    {
-      "server": "krd.80782636.xyz",
-      "port": 443,
-      "remark": "🇰🇷 South Korea 123",
-      "score": 67.95,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 941.29,
-      "jitter_ms": 7.38,
+      "latency_ms": 511.64,
+      "jitter_ms": 4.92,
       "success_rate": 1.0,
-      "download_mbps": 7.26,
-      "upload_mbps": 3.92,
+      "download_mbps": null,
+      "upload_mbps": null,
       "download_diagnostic": {
-        "ok": true,
+        "ok": false,
         "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 2.205,
-        "bytes": 2000000,
-        "mbps": 7.26
+        "error": "ChunkedEncodingError: ('Connection broken: IncompleteRead(1114103 bytes read, 885897 more expected)', IncompleteRead(1114103 bytes read, 885897 more expected))",
+        "elapsed_seconds": 26.685,
+        "bytes": 0,
+        "mbps": null
       },
       "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.07,
-        "bytes": 524288,
-        "mbps": 3.92
+        "ok": false,
+        "http_status": null,
+        "error": "ConnectionError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by NewConnectionError(\"SOCKSHTTPSConnection(host='speed.cloudflare.com",
+        "elapsed_seconds": 0.518,
+        "bytes": 0,
+        "mbps": null
       },
       "speed_proxy_error": null,
       "request_errors": []
     },
     {
-      "server": "147.93.171.8",
-      "port": 8443,
-      "remark": "🇮🇳 India 042",
-      "score": 67.06,
+      "server": "188.114.98.0",
+      "port": 443,
+      "remark": "🇩🇪 Germany 1529",
+      "score": 84.8,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 109.78,
+      "jitter_ms": 86.07,
+      "success_rate": 0.833,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": null,
+      "upload_diagnostic": null,
+      "speed_proxy_error": null,
+      "request_errors": [
+        "ReadTimeout: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Read timed out. (read timeout=7)"
+      ]
+    },
+    {
+      "server": "x.m-90.xyz",
+      "port": 443,
+      "remark": "🇺🇸 United States 2833",
+      "score": 83.39,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 209.54,
+      "jitter_ms": 45.42,
+      "success_rate": 0.833,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": null,
+      "upload_diagnostic": null,
+      "speed_proxy_error": null,
+      "request_errors": [
+        "ReadTimeout: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Read timed out. (read timeout=7)"
+      ]
+    },
+    {
+      "server": "68.183.72.92",
+      "port": 443,
+      "remark": "🇩🇪 Germany 1070",
+      "score": 81.66,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 601.06,
+      "jitter_ms": 49.25,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ReadTimeout: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Read timed out. (read timeout=5)",
+        "elapsed_seconds": 5.49,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ReadTimeout: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Read timed out. (read timeout=5)",
+        "elapsed_seconds": 5.353,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "38.47.116.125",
+      "port": 443,
+      "remark": "🇺🇸 United States 2171",
+      "score": 81.39,
       "score_basis": [
         "stability",
         "latency",
         "jitter",
         "speed"
       ],
-      "latency_ms": 970.21,
-      "jitter_ms": 11.52,
+      "latency_ms": 441.84,
+      "jitter_ms": 76.79,
+      "success_rate": 1.0,
+      "download_mbps": 19.37,
+      "upload_mbps": 11.22,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.826,
+        "bytes": 2000000,
+        "mbps": 19.37
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.374,
+        "bytes": 524288,
+        "mbps": 11.22
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "38.47.116.125",
+      "port": 443,
+      "remark": "🇺🇸 United States 2657",
+      "score": 81.05,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 419.06,
+      "jitter_ms": 107.23,
+      "success_rate": 1.0,
+      "download_mbps": 19.95,
+      "upload_mbps": 10.98,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.802,
+        "bytes": 2000000,
+        "mbps": 19.95
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.382,
+        "bytes": 524288,
+        "mbps": 10.98
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "103.71.23.244",
+      "port": 443,
+      "remark": "🇫🇮 Finland 212",
+      "score": 81.05,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 668.5,
+      "jitter_ms": 11.37,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ConnectionError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__down?bytes=2000000 (Caused by NewConnectionError(\"SOCKSHTTPSConnection(host='spee",
+        "elapsed_seconds": 0.387,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ConnectionError: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Max retries exceeded with url: /__up (Caused by NewConnectionError(\"SOCKSHTTPSConnection(host='speed.cloudflare.com",
+        "elapsed_seconds": 0.408,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "uk1.connectsuite.org",
+      "port": 443,
+      "remark": "🇬🇧 United Kingdom 402",
+      "score": 79.96,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 516.15,
+      "jitter_ms": 16.67,
+      "success_rate": 1.0,
+      "download_mbps": 12.96,
+      "upload_mbps": 8.27,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.234,
+        "bytes": 2000000,
+        "mbps": 12.96
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.507,
+        "bytes": 524288,
+        "mbps": 8.27
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "104.18.32.47",
+      "port": 443,
+      "remark": "🇬🇧 United Kingdom 231",
+      "score": 79.16,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 686.22,
+      "jitter_ms": 53.3,
+      "success_rate": 1.0,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ReadTimeout: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Read timed out. (read timeout=5)",
+        "elapsed_seconds": 5.35,
+        "bytes": 0,
+        "mbps": null
+      },
+      "upload_diagnostic": {
+        "ok": false,
+        "http_status": null,
+        "error": "ReadTimeout: SOCKSHTTPSConnectionPool(host='speed.cloudflare.com', port=443): Read timed out. (read timeout=5)",
+        "elapsed_seconds": 5.344,
+        "bytes": 0,
+        "mbps": null
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "hw8.iranichergh.com",
+      "port": 993,
+      "remark": "🇩🇪 Germany 1728",
+      "score": 77.65,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 540.69,
+      "jitter_ms": 40.53,
+      "success_rate": 1.0,
+      "download_mbps": 5.58,
+      "upload_mbps": 7.3,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 2.868,
+        "bytes": 2000000,
+        "mbps": 5.58
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.574,
+        "bytes": 524288,
+        "mbps": 7.3
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "57.129.130.34",
+      "port": 52014,
+      "remark": "🇬🇧 United Kingdom 353",
+      "score": 77.59,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter"
+      ],
+      "latency_ms": 471.05,
+      "jitter_ms": 1.32,
+      "success_rate": 0.833,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": null,
+      "upload_diagnostic": null,
+      "speed_proxy_error": null,
+      "request_errors": [
+        "ReadTimeout: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Read timed out. (read timeout=7)"
+      ]
+    },
+    {
+      "server": "79.137.199.52",
+      "port": 21,
+      "remark": "🇳🇱 Netherlands 1239",
+      "score": 75.47,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 620.85,
+      "jitter_ms": 10.24,
+      "success_rate": 1.0,
+      "download_mbps": 4.64,
+      "upload_mbps": 3.35,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 3.448,
+        "bytes": 2000000,
+        "mbps": 4.64
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.251,
+        "bytes": 524288,
+        "mbps": 3.35
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "79.137.199.52",
+      "port": 21,
+      "remark": "🇳🇱 Netherlands 1227",
+      "score": 75.35,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 618.38,
+      "jitter_ms": 32.24,
       "success_rate": 1.0,
       "download_mbps": 7.1,
-      "upload_mbps": 3.81,
+      "upload_mbps": 4.28,
       "download_diagnostic": {
         "ok": true,
         "http_status": 200,
@@ -445,324 +505,206 @@
         "ok": true,
         "http_status": 200,
         "error": null,
-        "elapsed_seconds": 1.101,
+        "elapsed_seconds": 0.98,
         "bytes": 524288,
-        "mbps": 3.81
+        "mbps": 4.28
       },
       "speed_proxy_error": null,
       "request_errors": []
     },
     {
-      "server": "xray-dmr3b3hy-calm-maple-7.cloady.io",
+      "server": "79.137.199.52",
+      "port": 21,
+      "remark": "🇳🇱 Netherlands 1240",
+      "score": 74.6,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 620.5,
+      "jitter_ms": 36.29,
+      "success_rate": 1.0,
+      "download_mbps": 4.79,
+      "upload_mbps": 2.88,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 3.344,
+        "bytes": 2000000,
+        "mbps": 4.79
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.458,
+        "bytes": 524288,
+        "mbps": 2.88
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "147.45.42.73",
+      "port": 20443,
+      "remark": "🇫🇷 France 547",
+      "score": 74.47,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 630.65,
+      "jitter_ms": 30.28,
+      "success_rate": 1.0,
+      "download_mbps": 4.73,
+      "upload_mbps": 2.67,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 3.379,
+        "bytes": 2000000,
+        "mbps": 4.73
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.568,
+        "bytes": 524288,
+        "mbps": 2.67
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "147.45.42.73",
+      "port": 20443,
+      "remark": "🇫🇷 France 539",
+      "score": 73.5,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 629.24,
+      "jitter_ms": 62.94,
+      "success_rate": 1.0,
+      "download_mbps": 4.59,
+      "upload_mbps": 2.65,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 3.489,
+        "bytes": 2000000,
+        "mbps": 4.59
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.584,
+        "bytes": 524288,
+        "mbps": 2.65
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "ifi1.modemjibi.com",
+      "port": 993,
+      "remark": "🇩🇪 Germany 1352",
+      "score": 73.3,
+      "score_basis": [
+        "stability",
+        "latency",
+        "jitter",
+        "speed"
+      ],
+      "latency_ms": 722.5,
+      "jitter_ms": 23.04,
+      "success_rate": 1.0,
+      "download_mbps": 8.32,
+      "upload_mbps": 4.88,
+      "download_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 1.924,
+        "bytes": 2000000,
+        "mbps": 8.32
+      },
+      "upload_diagnostic": {
+        "ok": true,
+        "http_status": 200,
+        "error": null,
+        "elapsed_seconds": 0.859,
+        "bytes": 524288,
+        "mbps": 4.88
+      },
+      "speed_proxy_error": null,
+      "request_errors": []
+    },
+    {
+      "server": "87.120.222.199",
       "port": 443,
-      "remark": "🇮🇳 India 016",
-      "score": 65.99,
+      "remark": "🇨🇭 Switzerland 108",
+      "score": 72.96,
       "score_basis": [
         "stability",
         "latency",
-        "jitter",
-        "speed"
+        "jitter"
       ],
-      "latency_ms": 1267.5,
-      "jitter_ms": 12.27,
-      "success_rate": 1.0,
-      "download_mbps": 4.42,
-      "upload_mbps": 3.66,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 3.621,
-        "bytes": 2000000,
-        "mbps": 4.42
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.145,
-        "bytes": 524288,
-        "mbps": 3.66
-      },
+      "latency_ms": 618.73,
+      "jitter_ms": 17.12,
+      "success_rate": 0.833,
+      "download_mbps": null,
+      "upload_mbps": null,
+      "download_diagnostic": null,
+      "upload_diagnostic": null,
       "speed_proxy_error": null,
-      "request_errors": []
+      "request_errors": [
+        "ReadTimeout: SOCKSHTTPSConnectionPool(host='www.microsoft.com', port=443): Read timed out. (read timeout=7)"
+      ]
     },
     {
-      "server": "147.93.171.8",
-      "port": 8443,
-      "remark": "🇮🇳 India 026",
-      "score": 65.87,
+      "server": "147.45.42.73",
+      "port": 20443,
+      "remark": "🇫🇷 France 548",
+      "score": 72.53,
       "score_basis": [
         "stability",
         "latency",
         "jitter",
         "speed"
       ],
-      "latency_ms": 1004.64,
-      "jitter_ms": 25.84,
+      "latency_ms": 640.96,
+      "jitter_ms": 86.6,
       "success_rate": 1.0,
-      "download_mbps": 6.95,
-      "upload_mbps": 3.82,
+      "download_mbps": 4.1,
+      "upload_mbps": 2.98,
       "download_diagnostic": {
         "ok": true,
         "http_status": 200,
         "error": null,
-        "elapsed_seconds": 2.301,
+        "elapsed_seconds": 3.903,
         "bytes": 2000000,
-        "mbps": 6.95
+        "mbps": 4.1
       },
       "upload_diagnostic": {
         "ok": true,
         "http_status": 200,
         "error": null,
-        "elapsed_seconds": 1.097,
+        "elapsed_seconds": 1.406,
         "bytes": 524288,
-        "mbps": 3.82
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "xray-dmr3b3hy-calm-maple-7.cloady.io",
-      "port": 443,
-      "remark": "🇮🇳 India 036",
-      "score": 65.87,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1125.88,
-      "jitter_ms": 15.71,
-      "success_rate": 1.0,
-      "download_mbps": 6.37,
-      "upload_mbps": 2.8,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 2.513,
-        "bytes": 2000000,
-        "mbps": 6.37
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.498,
-        "bytes": 524288,
-        "mbps": 2.8
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "xray-dmr3b3hy-calm-maple-7.cloady.io",
-      "port": 443,
-      "remark": "🇮🇳 India 018",
-      "score": 65.86,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1243.74,
-      "jitter_ms": 20.18,
-      "success_rate": 1.0,
-      "download_mbps": 5.44,
-      "upload_mbps": 3.7,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 2.941,
-        "bytes": 2000000,
-        "mbps": 5.44
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.133,
-        "bytes": 524288,
-        "mbps": 3.7
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "xray-ikmqcro3-rapid-river-6.cloady.io",
-      "port": 443,
-      "remark": "🇮🇳 India 041",
-      "score": 65.2,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1150.22,
-      "jitter_ms": 31.28,
-      "success_rate": 1.0,
-      "download_mbps": 3.56,
-      "upload_mbps": 3.12,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 4.491,
-        "bytes": 2000000,
-        "mbps": 3.56
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.343,
-        "bytes": 524288,
-        "mbps": 3.12
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "13.140.74.242",
-      "port": 443,
-      "remark": "🇮🇳 India 034",
-      "score": 64.41,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1425.09,
-      "jitter_ms": 67.77,
-      "success_rate": 1.0,
-      "download_mbps": 6.34,
-      "upload_mbps": 3.25,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 2.525,
-        "bytes": 2000000,
-        "mbps": 6.34
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.289,
-        "bytes": 524288,
-        "mbps": 3.25
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "141.193.213.20",
-      "port": 8443,
-      "remark": "🇸🇬 Singapore 292",
-      "score": 64.24,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1890.68,
-      "jitter_ms": 59.43,
-      "success_rate": 1.0,
-      "download_mbps": 3.55,
-      "upload_mbps": 2.68,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 4.511,
-        "bytes": 2000000,
-        "mbps": 3.55
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.567,
-        "bytes": 524288,
-        "mbps": 2.68
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "fr-free.fastestrelay.com",
-      "port": 443,
-      "remark": "🇳🇱 Netherlands 0956",
-      "score": 64.01,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1055.72,
-      "jitter_ms": 38.41,
-      "success_rate": 1.0,
-      "download_mbps": 0.75,
-      "upload_mbps": 0.33,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 21.424,
-        "bytes": 2000000,
-        "mbps": 0.75
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 12.717,
-        "bytes": 524288,
-        "mbps": 0.33
-      },
-      "speed_proxy_error": null,
-      "request_errors": []
-    },
-    {
-      "server": "xray-ikmqcro3-rapid-river-6.cloady.io",
-      "port": 443,
-      "remark": "🇮🇳 India 017",
-      "score": 63.59,
-      "score_basis": [
-        "stability",
-        "latency",
-        "jitter",
-        "speed"
-      ],
-      "latency_ms": 1253.98,
-      "jitter_ms": 96.06,
-      "success_rate": 1.0,
-      "download_mbps": 5.96,
-      "upload_mbps": 3.5,
-      "download_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 2.684,
-        "bytes": 2000000,
-        "mbps": 5.96
-      },
-      "upload_diagnostic": {
-        "ok": true,
-        "http_status": 200,
-        "error": null,
-        "elapsed_seconds": 1.199,
-        "bytes": 524288,
-        "mbps": 3.5
+        "mbps": 2.98
       },
       "speed_proxy_error": null,
       "request_errors": []
@@ -1052,5 +994,5 @@
   ],
   "global_selected": 20,
   "us_untested_count": 56,
-  "duration_seconds": 924.48
+  "duration_seconds": 951.95
 }
